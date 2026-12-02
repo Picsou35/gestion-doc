@@ -371,14 +371,20 @@ class GestionnaireDocuments(tk.Tk):
                    command=self.reinitialiser_recherche).pack(side=tk.LEFT, padx=5)
         self.label_resultats = ttk.Label(barre, text="", style="Gris.TLabel")
         self.label_resultats.pack(side=tk.LEFT, padx=10)
-        ttk.Button(barre, text="Ajouter un document", style="Accent.TButton",
-                   command=self.formulaire_ajout).pack(side=tk.RIGHT, padx=3)
-        ttk.Button(barre, text="Modifier",
-                   command=self.formulaire_modification).pack(side=tk.RIGHT, padx=3)
-        ttk.Button(barre, text="Supprimer",
-                   command=self.supprimer_selection).pack(side=tk.RIGHT, padx=3)
-        ttk.Button(barre, text="Déplacer vers…",
-                   command=self.deplacer_selection).pack(side=tk.RIGHT, padx=3)
+        self.bouton_ajouter = ttk.Button(barre, text="+ Ajouter un document",
+                                         style="Accent.TButton",
+                                         command=self.formulaire_ajout)
+        self.bouton_ajouter.pack(side=tk.RIGHT, padx=3)
+        self.bouton_deplacer = ttk.Button(barre, text="Déplacer le dossier vers…",
+                                          command=self.deplacer_selection)
+        self.bouton_deplacer.pack(side=tk.RIGHT, padx=3)
+        self.bouton_supprimer = ttk.Button(barre, text="Supprimer le document",
+                                           command=self.supprimer_selection)
+        self.bouton_supprimer.pack(side=tk.RIGHT, padx=3)
+        self.bouton_modifier = ttk.Button(barre, text="Modifier le document",
+                                          command=self.formulaire_modification)
+        self.bouton_modifier.pack(side=tk.RIGHT, padx=3)
+        self._mettre_a_jour_boutons()
 
         panneaux = ttk.PanedWindow(self, orient=tk.HORIZONTAL)
         panneaux.pack(fill=tk.BOTH, expand=True, padx=8, pady=(0, 8))
@@ -548,11 +554,28 @@ class GestionnaireDocuments(tk.Tk):
     def on_selection(self, _event):
         sel = self.arbre.selection()
         if not sel:
+            self.id_selection = None
+            self._mettre_a_jour_boutons()
             return
         self.id_selection = sel[0]
         trouve = trouver_noeud(self.racine, self.id_selection)
         if trouve:
             self.afficher_fiche(trouve[0])
+        self._mettre_a_jour_boutons()
+
+    def _mettre_a_jour_boutons(self):
+        """Boutons contextuels : Modifier/Supprimer actifs seulement si un
+        document est sélectionné ; Déplacer seulement si dossier/famille."""
+        type_sel = None
+        if self.id_selection:
+            trouve = trouver_noeud(self.racine, self.id_selection)
+            if trouve:
+                type_sel = trouve[0].get("type")
+        est_doc = type_sel == "document"
+        est_conteneur = type_sel in ("dossier", "famille")
+        self.bouton_modifier.config(state="normal" if est_doc else "disabled")
+        self.bouton_supprimer.config(state="normal" if est_doc else "disabled")
+        self.bouton_deplacer.config(state="normal" if est_conteneur else "disabled")
 
     # -- fiche ------------------------------------------------------------
 
@@ -673,6 +696,7 @@ class GestionnaireDocuments(tk.Tk):
         self.remplir_arbre()
         self.id_selection = None
         self._construire_fiche_vide()
+        self._mettre_a_jour_boutons()
 
     # -- dossier racine des documents ---------------------------------------
 
@@ -858,6 +882,7 @@ class GestionnaireDocuments(tk.Tk):
         self.id_selection = None
         self.remplir_arbre(self.var_recherche.get().strip().lower())
         self._construire_fiche_vide()
+        self._mettre_a_jour_boutons()
 
     def _selection_conteneur(self):
         if not self.id_selection:
@@ -1023,6 +1048,7 @@ class GestionnaireDocuments(tk.Tk):
         self.id_selection = None
         self.remplir_arbre(self.var_recherche.get().strip().lower())
         self._construire_fiche_vide()
+        self._mettre_a_jour_boutons()
 
 
 if __name__ == "__main__":
