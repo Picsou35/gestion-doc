@@ -62,3 +62,13 @@ MISE À JOUR
 - Version web : l'aperçu PDF utilise <object type="application/pdf">
   (rendu natif du navigateur) avec lien de secours. Le PDF doit exister
   à l'emplacement indiqué (ex. documents/instructions/im-1300.pdf).
+
+MISE À JOUR
+-----------
+- Les chemins "fichier" du JSON sont TOUJOURS relatifs au dossier de
+  l'app ("documents/...") : index.html pointe donc toujours au bon endroit.
+  La racine des documents choisie ne sert que de miroir physique local.
+- index.html est régénéré AUTOMATIQUEMENT à chaque sauvegarde depuis
+  l'application Python (bouton manuel : Fichier > « Régénérer index.html »).
+- Bouton « Déplacer vers… » ajouté dans la barre d'outils (en plus du
+  glisser-déposer dans l'arbre).

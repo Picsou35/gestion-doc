@@ -115,10 +115,28 @@ def charger_donnees():
 
 
 def sauvegarder_donnees(racine):
-    """Écrit la hiérarchie dans documents.json (indentation lisible)."""
+    """Écrit la hiérarchie dans documents.json (indentation lisible) et
+    régénère automatiquement index.html si le modèle est présent."""
     with open(FICHIER_DONNEES, "w", encoding="utf-8") as f:
         json.dump(racine, f, ensure_ascii=False, indent=2)
         f.write("\n")
+    regenerer_html()
+
+
+def regenerer_html():
+    """Régénère index.html à partir de documents.json + _modele_index.html."""
+    modele = os.path.join(DOSSIER_APP, "_modele_index.html")
+    if not os.path.exists(modele):
+        return
+    try:
+        with open(FICHIER_DONNEES, "r", encoding="utf-8") as f:
+            donnees = f.read()
+        with open(modele, "r", encoding="utf-8") as f:
+            html = f.read().replace("__DONNEES__", donnees)
+        with open(os.path.join(DOSSIER_APP, "index.html"), "w", encoding="utf-8") as f:
+            f.write(html)
+    except OSError:
+        pass
 
 
 def charger_racine_docs():
@@ -229,15 +247,20 @@ def creer_dossier_local(racine_docs, chaine):
 
 
 def resoudre_fichier(fichier, racine_docs):
-    """Retourne le chemin absolu du fichier (dossier app d'abord, puis
-    la racine des documents choisie), ou None s'il est introuvable."""
+    """Retourne le chemin absolu du fichier. Le JSON contient toujours un
+    chemin relatif au dossier de l'application ("documents/...") ; on cherche
+    d'abord là, puis dans la racine des documents choisie (avec et sans le
+    préfixe "documents/")."""
     if not fichier:
         return None
-    for base in (DOSSIER_APP, racine_docs):
-        chemin = os.path.join(base, fichier)
+    candidats = [os.path.join(DOSSIER_APP, fichier),
+                 os.path.join(racine_docs, fichier)]
+    if fichier.startswith("documents/"):
+        candidats.append(os.path.join(racine_docs, fichier[len("documents/"):]))
+    for chemin in candidats:
         if os.path.isfile(chemin):
             return chemin
-    return os.path.join(DOSSIER_APP, fichier)
+    return candidats[0]
 
 
 def extraire_infos_pdf(chemin):
@@ -255,13 +278,11 @@ def extraire_infos_pdf(chemin):
     return infos
 
 
-def chemin_fichier_json(racine_docs, chaine_famille, nom_fichier):
-    """Chemin stocké dans le JSON, relatif au dossier de l'application
-    quand on utilise la racine par défaut, relatif à la racine choisie sinon."""
+def chemin_fichier_json(chaine_famille, nom_fichier):
+    """Chemin stocké dans le JSON : toujours relatif au dossier de
+    l'application, préfixe "documents/" (chemin stable pour index.html)."""
     relatif = os.path.join(*[slugifier(n.get("titre", "")) for n in chaine_famille[1:]], nom_fichier)
-    if os.path.abspath(racine_docs) == os.path.abspath(DOSSIER_DOCS_DEFAUT):
-        return os.path.join("documents", relatif).replace(os.sep, "/")
-    return relatif.replace(os.sep, "/")
+    return os.path.join("documents", relatif).replace(os.sep, "/")
 
 
 # ----------------------------------------------------------------------
@@ -357,6 +378,8 @@ class GestionnaireDocuments(tk.Tk):
                    command=self.formulaire_modification).pack(side=tk.RIGHT, padx=3)
         ttk.Button(barre, text="Supprimer",
                    command=self.supprimer_selection).pack(side=tk.RIGHT, padx=3)
+        ttk.Button(barre, text="Déplacer vers…",
+                   command=self.deplacer_selection).pack(side=tk.RIGHT, padx=3)
 
         panneaux = ttk.PanedWindow(self, orient=tk.HORIZONTAL)
         panneaux.pack(fill=tk.BOTH, expand=True, padx=8, pady=(0, 8))
@@ -392,6 +415,9 @@ class GestionnaireDocuments(tk.Tk):
                                  command=self.choisir_racine_docs)
         menu_fichier.add_command(label="Déplacer toute la bibliothèque vers…",
                                  command=self.deplacer_bibliotheque)
+        menu_fichier.add_command(label="Régénérer index.html",
+                                 command=lambda: (regenerer_html(),
+                                                  messagebox.showinfo("index.html", "index.html régénéré.")))
         menu_fichier.add_separator()
         menu_fichier.add_command(label="Quitter", command=self.destroy)
         menu.add_cascade(label="Fichier", menu=menu_fichier)
@@ -811,7 +837,7 @@ class GestionnaireDocuments(tk.Tk):
                         shutil.move(src, dst)
                     except OSError:
                         pass
-                e["fichier"] = chemin_fichier_json(self.racine_docs, chaine, nom)
+                e["fichier"] = chemin_fichier_json(chaine, nom)
             self._deplacer_fichiers_sous_arbre(e)
 
     def supprimer_conteneur(self):
@@ -944,7 +970,7 @@ class GestionnaireDocuments(tk.Tk):
                 cible = os.path.join(chemin_local_noeud(self.racine_docs, chaine_famille), nom)
                 os.makedirs(os.path.dirname(cible), exist_ok=True)
                 shutil.copy2(chemin_source[0], cible)
-                fichier_json = chemin_fichier_json(self.racine_docs, chaine_famille, nom)
+                fichier_json = chemin_fichier_json(chaine_famille, nom)
 
             donnees = {"titre": titre, "date": date,
                        "description": champs["description"].get().strip(),
@@ -956,7 +982,7 @@ class GestionnaireDocuments(tk.Tk):
                 nom = os.path.basename(donnees["fichier"])
                 candidat = os.path.join(chemin_local_noeud(self.racine_docs, chaine_famille), nom)
                 if os.path.isfile(candidat):
-                    donnees["fichier"] = chemin_fichier_json(self.racine_docs, chaine_famille, nom)
+                    donnees["fichier"] = chemin_fichier_json(chaine_famille, nom)
             if noeud:
                 ancienne_famille = trouver_noeud(self.racine, noeud["id"])[1]
                 noeud.update(donnees)
@@ -969,7 +995,7 @@ class GestionnaireDocuments(tk.Tk):
                         os.makedirs(dst_dir, exist_ok=True)
                         shutil.move(src, os.path.join(dst_dir, os.path.basename(src)))
                         noeud["fichier"] = chemin_fichier_json(
-                            self.racine_docs, chaine_famille, os.path.basename(src))
+                            chaine_famille, os.path.basename(src))
             else:
                 famille.setdefault("enfants", []).append({
                     "id": "doc-" + datetime.now().strftime("%Y%m%d%H%M%S"),
