@@ -47,3 +47,18 @@ tkinter). Les données sont intégrées dans le fichier ; pour les mettre à
 jour, régénérez index.html à partir de documents.json (script de génération
 à la racine) ou éditez directement le bloc « const DONNEES = ... ».
 L'édition (ajouter/modifier/supprimer) reste dans la version Python.
+
+MISE À JOUR
+-----------
+- Hiérarchie d'exemple : Premier ministre > Ministère des Armées >
+  DGNUM / CABINET / DPID / DICoD > familles > documents.
+- Déplacement VISUEL d'un dossier/famille : glisser-déposer dans l'arbre
+  (ou menu Arborescence > « Déplacer vers… »). Le dossier local et tous
+  les fichiers PDF du sous-arbre suivent le déplacement.
+- Fichier > « Déplacer toute la bibliothèque vers… » : déplace
+  l'arborescence complète et tous les fichiers vers un nouveau dossier.
+- À la modification d'un document, le PDF choisi via « Parcourir… » est
+  copié dans le dossier de la famille courante.
+- Version web : l'aperçu PDF utilise <object type="application/pdf">
+  (rendu natif du navigateur) avec lien de secours. Le PDF doit exister
+  à l'emplacement indiqué (ex. documents/instructions/im-1300.pdf).

@@ -373,6 +373,10 @@ class GestionnaireDocuments(tk.Tk):
         self.arbre.tag_configure("cat-defaut", foreground=COULEUR_DEFAUT)
         self.arbre.bind("<<TreeviewSelect>>", self.on_selection)
         self.arbre.bind("<Double-1>", self.on_double_clic)
+        # Glisser-déposer pour déplacer visuellement un dossier/une famille.
+        self.arbre.bind("<ButtonPress-1>", self.on_presse_souris)
+        self.arbre.bind("<ButtonRelease-1>", self.on_relache_souris)
+        self._item_presse = None
         defil = ttk.Scrollbar(cadre_arbre, orient=tk.VERTICAL, command=self.arbre.yview)
         self.arbre.configure(yscrollcommand=defil.set)
         self.arbre.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
@@ -386,6 +390,8 @@ class GestionnaireDocuments(tk.Tk):
         menu_fichier = tk.Menu(menu, tearoff=0)
         menu_fichier.add_command(label="Choisir le dossier racine des documents…",
                                  command=self.choisir_racine_docs)
+        menu_fichier.add_command(label="Déplacer toute la bibliothèque vers…",
+                                 command=self.deplacer_bibliotheque)
         menu_fichier.add_separator()
         menu_fichier.add_command(label="Quitter", command=self.destroy)
         menu.add_cascade(label="Fichier", menu=menu_fichier)
@@ -461,6 +467,58 @@ class GestionnaireDocuments(tk.Tk):
         item = self.arbre.focus()
         if item:
             self.arbre.item(item, open=not self.arbre.item(item, "open"))
+
+    def on_presse_souris(self, event):
+        self._item_presse = self.arbre.identify_row(event.y)
+
+    def on_relache_souris(self, event):
+        """Glisser-déposer : déplace l'élément pressé sous la cible."""
+        source, self._item_presse = self._item_presse, None
+        cible = self.arbre.identify_row(event.y)
+        if not source or not cible or source == cible:
+            return
+        t_source = trouver_noeud(self.racine, source)
+        t_cible = trouver_noeud(self.racine, cible)
+        if not t_source or not t_cible:
+            return
+        ns, ps = t_source
+        nc = t_cible[0]
+        if ns.get("type") not in ("dossier", "famille"):
+            return
+        if nc.get("type") not in ("dossier", "famille"):
+            return
+        if any(n["id"] == ns["id"] for n in trouver_chaine(nc, ns["id"])):
+            return  # interdit de déplacer dans son propre sous-arbre
+        if not messagebox.askyesno(
+                "Déplacer",
+                f"Déplacer « {ns.get('titre', '')} » sous « {nc.get('titre', '')} » ?"):
+            return
+        self._deplacer_noeud(ns, ps, nc)
+        self.remplir_arbre(self.var_recherche.get().strip().lower())
+        self.on_selection(None)
+
+    def _deplacer_noeud(self, noeud, parent, destination):
+        """Déplace un nœud dans l'arbre ET son dossier/fichiers en local."""
+        ancien_chemin = chemin_local_noeud(
+            self.racine_docs, trouver_chaine(self.racine, noeud["id"]))
+        parent["enfants"].remove(noeud)
+        destination.setdefault("enfants", []).append(noeud)
+        nouveau_chemin = chemin_local_noeud(
+            self.racine_docs, trouver_chaine(self.racine, noeud["id"]))
+        if os.path.isdir(ancien_chemin) and os.path.abspath(ancien_chemin) != os.path.abspath(nouveau_chemin):
+            os.makedirs(os.path.dirname(nouveau_chemin), exist_ok=True)
+            try:
+                if os.path.exists(nouveau_chemin):
+                    for element in os.listdir(ancien_chemin):
+                        shutil.move(os.path.join(ancien_chemin, element),
+                                    os.path.join(nouveau_chemin, element))
+                    os.rmdir(ancien_chemin)
+                else:
+                    shutil.move(ancien_chemin, nouveau_chemin)
+            except OSError as e:
+                messagebox.showwarning("Dossier local", f"Déplacement local impossible :\n{e}")
+        self._deplacer_fichiers_sous_arbre(noeud)
+        sauvegarder_donnees(self.racine)
 
     def on_selection(self, _event):
         sel = self.arbre.selection()
@@ -611,6 +669,33 @@ class GestionnaireDocuments(tk.Tk):
                             f"Dossier racine des documents :\n{chemin}\n"
                             "L'arborescence y a été recréée.")
 
+    def deplacer_bibliotheque(self):
+        """Déplace tout le contenu de la bibliothèque (arborescence + fichiers)
+        vers un nouveau dossier racine."""
+        chemin = filedialog.askdirectory(
+            initialdir=os.path.dirname(self.racine_docs) or DOSSIER_APP,
+            title="Nouveau dossier de la bibliothèque (arborescence + fichiers)")
+        if not chemin:
+            return
+        if os.path.abspath(chemin) == os.path.abspath(self.racine_docs):
+            return
+        if not messagebox.askyesno(
+                "Déplacer la bibliothèque",
+                f"Déplacer tout le contenu de « {self.racine_docs} »\nvers « {chemin} » ?"):
+            return
+        os.makedirs(chemin, exist_ok=True)
+        try:
+            for element in os.listdir(self.racine_docs):
+                shutil.move(os.path.join(self.racine_docs, element),
+                            os.path.join(chemin, element))
+        except OSError as e:
+            messagebox.showerror("Déplacement impossible", f"Erreur :\n{e}")
+            return
+        self.racine_docs = chemin
+        sauvegarder_racine_docs(chemin)
+        messagebox.showinfo("Bibliothèque déplacée",
+                            f"La bibliothèque (arborescence + fichiers) est maintenant dans :\n{chemin}")
+
     # -- arborescence : créer / renommer / déplacer / supprimer --------------
 
     def ajouter_conteneur(self):
@@ -704,28 +789,7 @@ class GestionnaireDocuments(tk.Tk):
 
         def valider():
             destination = conteneurs[combo.current()]
-            ancien_chemin = chemin_local_noeud(
-                self.racine_docs, trouver_chaine(self.racine, noeud["id"]))
-            parent["enfants"].remove(noeud)
-            destination.setdefault("enfants", []).append(noeud)
-            nouveau_chemin = chemin_local_noeud(
-                self.racine_docs, trouver_chaine(self.racine, noeud["id"]))
-            if os.path.isdir(ancien_chemin) and os.path.abspath(ancien_chemin) != os.path.abspath(nouveau_chemin):
-                os.makedirs(os.path.dirname(nouveau_chemin), exist_ok=True)
-                try:
-                    if os.path.exists(nouveau_chemin):
-                        # Fusion : on déplace le contenu dans le dossier existant.
-                        for element in os.listdir(ancien_chemin):
-                            shutil.move(os.path.join(ancien_chemin, element),
-                                        os.path.join(nouveau_chemin, element))
-                        os.rmdir(ancien_chemin)
-                    else:
-                        shutil.move(ancien_chemin, nouveau_chemin)
-                except OSError as e:
-                    messagebox.showwarning("Dossier local", f"Déplacement local impossible :\n{e}")
-            # Sécurité : chaque fichier du sous-arbre suit le déplacement.
-            self._deplacer_fichiers_sous_arbre(noeud)
-            sauvegarder_donnees(self.racine)
+            self._deplacer_noeud(noeud, parent, destination)
             self.remplir_arbre(self.var_recherche.get().strip().lower())
             fen.destroy()
 
@@ -735,7 +799,9 @@ class GestionnaireDocuments(tk.Tk):
         for e in noeud.get("enfants", []):
             if e.get("type") == "document" and e.get("fichier"):
                 src = resoudre_fichier(e["fichier"], self.racine_docs)
-                chaine = trouver_chaine(self.racine, e["id"])
+                # Le fichier va dans le dossier de sa famille (pas un sous-dossier
+                # portant le nom du document).
+                chaine = trouver_chaine(self.racine, e["id"])[:-1]
                 nom = os.path.basename(e["fichier"])
                 dst_dir = chemin_local_noeud(self.racine_docs, chaine)
                 dst = os.path.join(dst_dir, nom)
@@ -747,8 +813,6 @@ class GestionnaireDocuments(tk.Tk):
                         pass
                 e["fichier"] = chemin_fichier_json(self.racine_docs, chaine, nom)
             self._deplacer_fichiers_sous_arbre(e)
-
-        ttk.Button(fen, text="Déplacer", command=valider).pack(pady=10)
 
     def supprimer_conteneur(self):
         if not self._selection_conteneur():
@@ -885,6 +949,14 @@ class GestionnaireDocuments(tk.Tk):
             donnees = {"titre": titre, "date": date,
                        "description": champs["description"].get().strip(),
                        "fichier": fichier_json, "lien": champs["lien"].get().strip()}
+            # Sécurité : si le fichier indiqué est introuvable mais existe dans
+            # le dossier local de la famille courante, on corrige le chemin.
+            if donnees["fichier"] and not os.path.isfile(
+                    resoudre_fichier(donnees["fichier"], self.racine_docs)):
+                nom = os.path.basename(donnees["fichier"])
+                candidat = os.path.join(chemin_local_noeud(self.racine_docs, chaine_famille), nom)
+                if os.path.isfile(candidat):
+                    donnees["fichier"] = chemin_fichier_json(self.racine_docs, chaine_famille, nom)
             if noeud:
                 ancienne_famille = trouver_noeud(self.racine, noeud["id"])[1]
                 noeud.update(donnees)
