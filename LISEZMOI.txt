@@ -1,0 +1,22 @@
+COMMENT AJOUTER UN DOCUMENT À LA MAIN DANS documents.json
+==========================================================
+1. Choisis la famille parente (ex. « Instructions » de la DGNUM) et
+   repère son bloc "enfants": [ ... ].
+2. Copie un bloc document existant, colle-le dans ce tableau AVANT
+   le crochet fermant ] en ajoutant une virgule après le bloc
+   précédent.
+3. Renseigne les champs :
+     "id"          : identifiant unique (ex. "im-2202")
+     "titre"       : titre affiché dans l'arbre
+     "type"        : toujours "document" pour une feuille
+     "date"        : date de parution au format AAAA-MM-JJ
+     "description" : à quoi sert le document, en 1-2 phrases
+     "fichier"     : chemin RELATIF au dossier de l'application
+                     (ex. "documents/instructions/im-2202.pdf")
+     "lien"        : URL optionnelle (laisser "" si aucune)
+     "enfants"     : toujours [] pour un document
+4. Place le vrai fichier PDF à l'emplacement indiqué par "fichier".
+5. Enregistre : le fichier doit rester du JSON valide (pas de
+   virgule en trop avant ] ou }).
+
+Lancer l'application :  python gestionnaire.py
