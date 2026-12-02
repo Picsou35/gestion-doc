@@ -72,3 +72,9 @@ MISE À JOUR
   l'application Python (bouton manuel : Fichier > « Régénérer index.html »).
 - Bouton « Déplacer vers… » ajouté dans la barre d'outils (en plus du
   glisser-déposer dans l'arbre).
+
+AUDIT
+-----
+- Aucun accès réseau dans l'application : pas de webbrowser/urllib/socket/
+  fetch. Les liens du champ "lien" sont affichés en texte brut, jamais ouverts.
+- Seuls les fichiers locaux sont ouverts (os.startfile / open / xdg-open).

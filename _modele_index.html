@@ -103,7 +103,7 @@ function construire(n, chaine, parentUl, compteur) {
   div.appendChild(document.createTextNode(" " + icone(n) + " " + n.titre));
   div.onclick = () => { fleche.textContent = fleche.textContent === "▸" ? "▾" : "▸";
                          ul.style.display = ul.style.display === "none" ? "" : "none";
-                         afficher(n, chaine); };
+                         afficher(n, chaine, div); };
   fleche.onclick = (e) => { e.stopPropagation();
     fleche.textContent = fleche.textContent === "▸" ? "▾" : "▸";
     ul.style.display = ul.style.display === "none" ? "" : "none"; };
@@ -125,9 +125,9 @@ function remplir() {
 }
 function filtrer() { requete = document.getElementById("recherche").value.trim().toLowerCase(); remplir(); }
 function reinitialiser() { document.getElementById("recherche").value = ""; requete = ""; remplir(); }
-function afficher(n, chaine) {
+function afficher(n, chaine, div) {
   document.querySelectorAll(".noeud").forEach(e => e.classList.remove("actif"));
-  event && event.currentTarget && event.currentTarget.classList.add("actif");
+  if (div) div.classList.add("actif");
   const f = document.getElementById("fiche");
   if (n.type === "document") {
     const coul = {instruction:"#008000", directive:"#0000CC", guide:"#CC0000", note:"#800080"}[categorie(chaine)] || "#333";
@@ -149,9 +149,9 @@ function afficher(n, chaine) {
       <p class="date">Date de parution : ${dateFr(n.date)}</p>
       <p class="desc">${n.description || ""}</p>
       <div id="apercu"><strong>Aperçu</strong><br>${apercu}</div>
+      ${n.lien ? `<p class="date">Lien : ${n.lien}</p>` : ""}
       <div class="boutons">
         ${n.fichier ? `<a href="${n.fichier}" target="_blank"><button class="accent">Ouvrir le document</button></a>` : ""}
-        ${n.lien ? `<a href="${n.lien}" target="_blank"><button>Ouvrir le lien</button></a>` : ""}
       </div>`;
   } else {
     const docs = (function compter(x){ return x.type === "document" ? 1 : (x.enfants||[]).reduce((s,e)=>s+compter(e),0); })(n);

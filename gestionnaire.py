@@ -10,7 +10,7 @@ notes) -> Documents.
 Fonctionnalités :
   - arbre hiérarchique avec une couleur par type de document,
   - fiche document (titre, date en français, description, aperçu,
-    ouverture du fichier ou du lien),
+    ouverture du fichier local ; le lien éventuel est affiché en texte),
   - recherche en temps réel avec mise en évidence,
   - édition : ajouter / modifier / supprimer des documents,
   - gestion de l'arborescence : créer, renommer, déplacer, supprimer
@@ -30,7 +30,6 @@ import subprocess
 import sys
 import tkinter as tk
 import unicodedata
-import webbrowser
 from datetime import datetime
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
@@ -618,25 +617,26 @@ class GestionnaireDocuments(tk.Tk):
             ttk.Label(cadre_apercu, text="Pas d'aperçu pour ce fichier.",
                       style="Panel.TLabel", wraplength=340).pack(anchor=tk.W)
 
+        if noeud.get("lien"):
+            # Lien affiché en texte brut : l'application n'ouvre aucune URL.
+            ttk.Label(self.cadre_fiche, text="Lien : " + noeud["lien"],
+                      style="Panel.TLabel", foreground=COULEUR_GRIS,
+                      wraplength=380).pack(anchor=tk.NW, pady=(0, 8))
         boutons = ttk.Frame(self.cadre_fiche)
         boutons.pack(anchor=tk.NW)
-        ttk.Button(boutons, text="Ouvrir le document",
-                   command=lambda: self.ouvrir_fichier(noeud)).pack(side=tk.LEFT, padx=(0, 8))
-        if noeud.get("lien"):
-            ttk.Button(boutons, text="Ouvrir le lien",
-                       command=lambda: self.ouvrir_lien(noeud)).pack(side=tk.LEFT)
+        ttk.Button(boutons, text="Ouvrir le document", style="Accent.TButton",
+                   command=lambda: self.ouvrir_fichier(noeud)).pack(side=tk.LEFT)
 
     def _fiche_dossier(self, noeud):
         nb = compter_documents(noeud)
         sous = [e for e in noeud.get("enfants", []) if e.get("type") == "famille"]
         lignes = [
-            (noeud.get("titre", "Sans titre"), ("TkDefaultFont", 13, "bold"), None),
-            (f"{nb} document{'s' if nb > 1 else ''} contenu{'s' if nb > 1 else ''}",
-             None, None),
+            (noeud.get("titre", "Sans titre"), (POLICE[0], 13, "bold")),
+            (f"{nb} document{'s' if nb > 1 else ''} contenu{'s' if nb > 1 else ''}", None),
             (f"{len(sous)} sous-famille{'s' if len(sous) > 1 else ''}"
-             + (": " + ", ".join(f["titre"] for f in sous) if sous else ""), None, None),
+             + (": " + ", ".join(f["titre"] for f in sous) if sous else ""), None),
         ]
-        for texte, police, _ in lignes:
+        for texte, police in lignes:
             ttk.Label(self.cadre_fiche, text=texte, style="Panel.TLabel",
                       font=police, wraplength=380,
                       justify=tk.LEFT).pack(anchor=tk.NW, pady=3)
@@ -662,10 +662,6 @@ class GestionnaireDocuments(tk.Tk):
         except OSError as e:
             messagebox.showerror("Erreur d'ouverture",
                                  f"Impossible d'ouvrir le fichier :\n{e}")
-
-    def ouvrir_lien(self, noeud):
-        if noeud.get("lien"):
-            webbrowser.open(noeud["lien"])
 
     # -- recherche ----------------------------------------------------------
 
