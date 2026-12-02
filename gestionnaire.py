@@ -2,36 +2,60 @@
 """
 Gestionnaire de documents officiels
 ===================================
-Petite application de bureau (tkinter, bibliothèque standard uniquement)
-pour naviguer dans une bibliothèque de documents classés par hiérarchie :
+Application de bureau (tkinter, bibliothèque standard uniquement) pour
+naviguer dans une bibliothèque de documents classés par hiérarchie :
 Autorité -> Directions -> Familles (instructions, directives, guides,
 notes) -> Documents.
 
+Fonctionnalités :
+  - arbre hiérarchique avec une couleur par type de document,
+  - fiche document (titre, date en français, description, aperçu,
+    ouverture du fichier ou du lien),
+  - recherche en temps réel avec mise en évidence,
+  - édition : ajouter / modifier / supprimer des documents,
+  - gestion de l'arborescence : créer, renommer, déplacer, supprimer
+    des dossiers (le dossier local est créé aussi, l'arborescence
+    locale reflète l'arbre),
+  - dossier racine des documents configurable.
+
 Lancement :  python gestionnaire.py
-Les données sont dans documents.json (chemins de fichiers relatifs au
-dossier de l'application, le dossier reste donc déplaçable sur clé USB).
+Chemins de fichiers relatifs au dossier de l'application (déplaçable).
 """
 
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tkinter as tk
+import unicodedata
 import webbrowser
 from datetime import datetime
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 
-# Dossier de l'application (là où se trouve ce script) : tous les
-# chemins de documents y sont relatifs.
 DOSSIER_APP = os.path.dirname(os.path.abspath(__file__))
 FICHIER_DONNEES = os.path.join(DOSSIER_APP, "documents.json")
+FICHIER_CONFIG = os.path.join(DOSSIER_APP, "config.json")
+DOSSIER_DOCS_DEFAUT = os.path.join(DOSSIER_APP, "documents")
+
+# Couleur par type de document (selon la famille parente).
+# Facile à modifier : changez simplement les codes couleur ici.
+COULEURS_TYPES = {
+    "instruction": "#008000",   # vert
+    "directive": "#0000CC",     # bleu
+    "guide": "#CC0000",         # rouge
+    "note": "#800080",          # violet
+}
+COULEUR_DEFAUT = "#333333"
+
+EXTENSIONS_APERCU = (".png", ".jpg", ".jpeg", ".gif", ".ppm")
 
 MOIS_FR = [
     "janvier", "février", "mars", "avril", "mai", "juin",
     "juillet", "août", "septembre", "octobre", "novembre", "décembre",
 ]
 
-# Exemple minimal proposé si documents.json est absent ou corrompu.
 JSON_EXEMPLE = {
     "id": "autorite",
     "titre": "Autorité de tutelle",
@@ -42,12 +66,8 @@ JSON_EXEMPLE = {
             "titre": "Direction exemple",
             "type": "dossier",
             "enfants": [
-                {
-                    "id": "instructions",
-                    "titre": "Instructions",
-                    "type": "famille",
-                    "enfants": [],
-                }
+                {"id": "instructions", "titre": "Instructions",
+                 "type": "famille", "enfants": []}
             ],
         }
     ],
@@ -55,18 +75,16 @@ JSON_EXEMPLE = {
 
 
 # ----------------------------------------------------------------------
-# Fonctions utilitaires sur les données (indépendantes de l'interface)
+# Utilitaires données / chemins
 # ----------------------------------------------------------------------
 
 def charger_donnees():
-    """Charge documents.json. En cas de problème, propose de repartir
-    du JSON d'exemple. Retourne la racine ou None."""
+    """Charge documents.json ; en cas de problème, propose le JSON d'exemple."""
     if not os.path.exists(FICHIER_DONNEES):
         if messagebox.askyesno(
             "Fichier de données introuvable",
             "Le fichier documents.json est introuvable.\n\n"
-            "Voulez-vous repartir du JSON d'exemple ?",
-        ):
+            "Voulez-vous repartir du JSON d'exemple ?"):
             sauvegarder_donnees(JSON_EXEMPLE)
             return JSON_EXEMPLE
         return None
@@ -78,8 +96,7 @@ def charger_donnees():
             "Fichier de données corrompu",
             f"documents.json est illisible ({e}).\n\n"
             "Voulez-vous repartir du JSON d'exemple ?\n"
-            "(Le fichier actuel sera renommé en documents.json.bak)",
-        ):
+            "(Le fichier actuel sera renommé en documents.json.bak)"):
             os.replace(FICHIER_DONNEES, FICHIER_DONNEES + ".bak")
             sauvegarder_donnees(JSON_EXEMPLE)
             return JSON_EXEMPLE
@@ -87,14 +104,28 @@ def charger_donnees():
 
 
 def sauvegarder_donnees(racine):
-    """Écrit la hiérarchie dans documents.json avec une indentation lisible."""
+    """Écrit la hiérarchie dans documents.json (indentation lisible)."""
     with open(FICHIER_DONNEES, "w", encoding="utf-8") as f:
         json.dump(racine, f, ensure_ascii=False, indent=2)
         f.write("\n")
 
 
+def charger_racine_docs():
+    """Dossier local racine des documents (config.json, dossier app par défaut)."""
+    try:
+        with open(FICHIER_CONFIG, "r", encoding="utf-8") as f:
+            return json.load(f).get("racine_documents") or DOSSIER_DOCS_DEFAUT
+    except (OSError, json.JSONDecodeError):
+        return DOSSIER_DOCS_DEFAUT
+
+
+def sauvegarder_racine_docs(chemin):
+    with open(FICHIER_CONFIG, "w", encoding="utf-8") as f:
+        json.dump({"racine_documents": chemin}, f, ensure_ascii=False, indent=2)
+
+
 def formater_date_fr(date_iso):
-    """Convertit '2020-11-15' en '15 novembre 2020'."""
+    """'2020-11-15' -> '15 novembre 2020'."""
     try:
         d = datetime.strptime(date_iso, "%Y-%m-%d")
         return f"{d.day} {MOIS_FR[d.month - 1]} {d.year}"
@@ -102,9 +133,15 @@ def formater_date_fr(date_iso):
         return date_iso or "Date inconnue"
 
 
+def slugifier(titre):
+    """'Instructions n°1' -> 'instructions-n-1' (nom de dossier local)."""
+    t = unicodedata.normalize("NFKD", titre).encode("ascii", "ignore").decode()
+    t = re.sub(r"[^a-zA-Z0-9]+", "-", t).strip("-").lower()
+    return t or "sans-nom"
+
+
 def trouver_noeud(noeud, id_cible, parent=None):
-    """Recherche récursive d'un nœud par son id.
-    Retourne le tuple (noeud, parent)."""
+    """Retourne (noeud, parent) pour un id, sinon None."""
     if noeud.get("id") == id_cible:
         return noeud, parent
     for enfant in noeud.get("enfants", []):
@@ -114,36 +151,99 @@ def trouver_noeud(noeud, id_cible, parent=None):
     return None
 
 
+def trouver_chaine(racine, id_cible):
+    """Liste des nœuds de la racine jusqu'au nœud cible (inclus)."""
+    if racine.get("id") == id_cible:
+        return [racine]
+    for enfant in racine.get("enfants", []):
+        chaine = trouver_chaine(enfant, id_cible)
+        if chaine:
+            return [racine] + chaine
+    return []
+
+
 def compter_documents(noeud):
-    """Nombre de documents contenus dans un nœud (récursif)."""
     if noeud.get("type") == "document":
         return 1
     return sum(compter_documents(e) for e in noeud.get("enfants", []))
 
 
 def lister_familles(noeud, resultat=None):
-    """Liste toutes les familles (nœuds de type 'famille') de l'arbre."""
     if resultat is None:
         resultat = []
     if noeud.get("type") == "famille":
         resultat.append(noeud)
-    for enfant in noeud.get("enfants", []):
-        lister_familles(enfant, resultat)
+    for e in noeud.get("enfants", []):
+        lister_familles(e, resultat)
+    return resultat
+
+
+def lister_conteneurs(noeud, resultat=None):
+    """Tous les nœuds pouvant contenir d'autres nœuds (dossier + famille)."""
+    if resultat is None:
+        resultat = []
+    if noeud.get("type") in ("dossier", "famille"):
+        resultat.append(noeud)
+    for e in noeud.get("enfants", []):
+        lister_conteneurs(e, resultat)
     return resultat
 
 
 def noeud_correspond(noeud, requete):
-    """Vrai si le titre ou la description contient la requête."""
     texte = (noeud.get("titre", "") + " " + noeud.get("description", "")).lower()
     return requete in texte
 
 
+def categorie_de(chaine):
+    """Type de document selon la famille parente (instruction/guide/...)."""
+    for noeud in reversed(chaine):
+        if noeud.get("type") == "famille":
+            t = noeud.get("titre", "").lower()
+            for cle in COULEURS_TYPES:
+                if cle in t:
+                    return cle
+            return "defaut"
+    return "defaut"
+
+
+def chemin_local_noeud(racine_docs, chaine):
+    """Chemin local d'un nœud : racine_docs + slugs des ancêtres."""
+    return os.path.join(racine_docs, *[slugifier(n.get("titre", "")) for n in chaine[1:]])
+
+
+def creer_dossier_local(racine_docs, chaine):
+    chemin = chemin_local_noeud(racine_docs, chaine)
+    os.makedirs(chemin, exist_ok=True)
+    return chemin
+
+
+def resoudre_fichier(fichier, racine_docs):
+    """Retourne le chemin absolu du fichier (dossier app d'abord, puis
+    la racine des documents choisie), ou None s'il est introuvable."""
+    if not fichier:
+        return None
+    for base in (DOSSIER_APP, racine_docs):
+        chemin = os.path.join(base, fichier)
+        if os.path.isfile(chemin):
+            return chemin
+    return os.path.join(DOSSIER_APP, fichier)
+
+
+def chemin_fichier_json(racine_docs, chaine_famille, nom_fichier):
+    """Chemin stocké dans le JSON, relatif au dossier de l'application
+    quand on utilise la racine par défaut, relatif à la racine choisie sinon."""
+    relatif = os.path.join(*[slugifier(n.get("titre", "")) for n in chaine_famille[1:]], nom_fichier)
+    if os.path.abspath(racine_docs) == os.path.abspath(DOSSIER_DOCS_DEFAUT):
+        return os.path.join("documents", relatif).replace(os.sep, "/")
+    return relatif.replace(os.sep, "/")
+
+
 # ----------------------------------------------------------------------
-# Classe principale de l'application
+# Classe principale
 # ----------------------------------------------------------------------
 
 class GestionnaireDocuments(tk.Tk):
-    """Fenêtre principale : arbre à gauche, fiche du document à droite."""
+    """Fenêtre principale : arbre à gauche, fiche + aperçu à droite."""
 
     def __init__(self):
         super().__init__()
@@ -152,114 +252,122 @@ class GestionnaireDocuments(tk.Tk):
         self.minsize(800, 450)
 
         self.racine = charger_donnees()
+        self.racine_docs = charger_racine_docs()
         self.id_selection = None
+        self._image_apercu = None  # conserve la référence PhotoImage
 
         self._construire_interface()
         self.remplir_arbre()
 
-    # -- construction de l'interface ------------------------------------
+    # -- interface --------------------------------------------------------
 
     def _construire_interface(self):
-        # Barre de recherche en haut.
         barre = ttk.Frame(self, padding=6)
         barre.pack(side=tk.TOP, fill=tk.X)
         ttk.Label(barre, text="Rechercher :").pack(side=tk.LEFT)
         self.var_recherche = tk.StringVar()
         self.var_recherche.trace_add("write", lambda *_: self.appliquer_recherche())
-        entree = ttk.Entry(barre, textvariable=self.var_recherche, width=40)
+        entree = ttk.Entry(barre, textvariable=self.var_recherche, width=35)
         entree.pack(side=tk.LEFT, padx=5)
         entree.bind("<Return>", lambda _e: self.appliquer_recherche())
         ttk.Button(barre, text="Réinitialiser",
                    command=self.reinitialiser_recherche).pack(side=tk.LEFT, padx=5)
         self.label_resultats = ttk.Label(barre, text="")
         self.label_resultats.pack(side=tk.LEFT, padx=10)
+        ttk.Button(barre, text="Ajouter un document",
+                   command=self.formulaire_ajout).pack(side=tk.RIGHT, padx=3)
+        ttk.Button(barre, text="Modifier",
+                   command=self.formulaire_modification).pack(side=tk.RIGHT, padx=3)
+        ttk.Button(barre, text="Supprimer",
+                   command=self.supprimer_selection).pack(side=tk.RIGHT, padx=3)
 
-        # Deux panneaux : arbre à gauche, fiche à droite.
         panneaux = ttk.PanedWindow(self, orient=tk.HORIZONTAL)
         panneaux.pack(fill=tk.BOTH, expand=True, padx=6, pady=6)
 
         cadre_arbre = ttk.Frame(panneaux)
         self.arbre = ttk.Treeview(cadre_arbre, show="tree")
         self.arbre.tag_configure("dossier", font=("TkDefaultFont", 9, "bold"))
-        self.arbre.tag_configure("famille", foreground="#7a4d00")
-        self.arbre.tag_configure("document", foreground="#003366")
+        self.arbre.tag_configure("famille", font=("TkDefaultFont", 9, "bold"),
+                                 foreground="#7a4d00")
         self.arbre.tag_configure("trouve", font=("TkDefaultFont", 9, "bold"),
                                  foreground="#b00000")
+        for cle, couleur in COULEURS_TYPES.items():
+            self.arbre.tag_configure("cat-" + cle, foreground=couleur)
+        self.arbre.tag_configure("cat-defaut", foreground=COULEUR_DEFAUT)
         self.arbre.bind("<<TreeviewSelect>>", self.on_selection)
         self.arbre.bind("<Double-1>", self.on_double_clic)
-        barre_defil = ttk.Scrollbar(cadre_arbre, orient=tk.VERTICAL,
-                                   command=self.arbre.yview)
-        self.arbre.configure(yscrollcommand=barre_defil.set)
+        defil = ttk.Scrollbar(cadre_arbre, orient=tk.VERTICAL, command=self.arbre.yview)
+        self.arbre.configure(yscrollcommand=defil.set)
         self.arbre.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        barre_defil.pack(side=tk.RIGHT, fill=tk.Y)
+        defil.pack(side=tk.RIGHT, fill=tk.Y)
         panneaux.add(cadre_arbre, weight=3)
 
         self.cadre_fiche = ttk.Frame(panneaux, padding=12)
         panneaux.add(self.cadre_fiche, weight=2)
 
-        # Menu d'édition.
         menu = tk.Menu(self)
         menu_fichier = tk.Menu(menu, tearoff=0)
-        menu_fichier.add_command(label="Ajouter un document",
-                                 command=self.formulaire_ajout)
-        menu_fichier.add_command(label="Modifier la fiche",
-                                 command=self.formulaire_modification)
-        menu_fichier.add_command(label="Supprimer",
-                                 command=self.supprimer_selection)
+        menu_fichier.add_command(label="Choisir le dossier racine des documents…",
+                                 command=self.choisir_racine_docs)
         menu_fichier.add_separator()
         menu_fichier.add_command(label="Quitter", command=self.destroy)
-        menu.add_cascade(label="Édition", menu=menu_fichier)
+        menu.add_cascade(label="Fichier", menu=menu_fichier)
+        menu_arb = tk.Menu(menu, tearoff=0)
+        menu_arb.add_command(label="Nouveau dossier", command=lambda: self.ajouter_conteneur("dossier"))
+        menu_arb.add_command(label="Nouvelle famille", command=lambda: self.ajouter_conteneur("famille"))
+        menu_arb.add_command(label="Renommer", command=self.renommer_selection)
+        menu_arb.add_command(label="Déplacer vers…", command=self.deplacer_selection)
+        menu_arb.add_command(label="Supprimer le dossier/famille", command=self.supprimer_conteneur)
+        menu.add_cascade(label="Arborescence", menu=menu_arb)
         self.config(menu=menu)
 
         self._construire_fiche_vide()
 
     def _construire_fiche_vide(self):
-        for widget in self.cadre_fiche.winfo_children():
-            widget.destroy()
+        for w in self.cadre_fiche.winfo_children():
+            w.destroy()
         ttk.Label(self.cadre_fiche,
-                  text="Sélectionnez un document dans l'arbre\nà gauche pour afficher sa fiche.",
-                  wraplength=380, justify=tk.LEFT).pack(anchor=tk.NW)
+                  text="Sélectionnez un élément dans l'arbre à gauche.",
+                  wraplength=380).pack(anchor=tk.NW)
 
     # -- arbre ------------------------------------------------------------
 
     def remplir_arbre(self, requete=""):
-        """Reconstruit l'arbre. Si requete est non vide, ne garde que les
-        nœuds correspondants et leurs parents, et surligne les résultats."""
         self.arbre.delete(*self.arbre.get_children())
         if self.racine is None:
             return
         compteur = [0]
-        self._inserer_noeud("", self.racine, requete, compteur)
+        self._inserer_noeud("", self.racine, requete, compteur, [self.racine])
         if requete:
             n = compteur[0]
             self.label_resultats.config(
-                text=f"{n} résultat{'s' if n > 1 else ''} trouvé{'s' if n > 1 else ''}")
+                text=f"{n} résultat{'s' if n > 1 else ''}")
         else:
             self.label_resultats.config(text="")
 
-    def _inserer_noeud(self, parent, noeud, requete, compteur):
-        """Insère un nœud et ses enfants visibles selon le filtre."""
+    def _inserer_noeud(self, parent, noeud, requete, compteur, chaine):
         correspond = not requete or noeud_correspond(noeud, requete)
-        enfants_visibles = []
-        for enfant in noeud.get("enfants", []):
-            if self._a_descendant_correspondant(enfant, requete):
-                enfants_visibles.append(enfant)
+        enfants_visibles = [e for e in noeud.get("enfants", [])
+                            if self._a_descendant_correspondant(e, requete)]
         if requete and not correspond and not enfants_visibles:
-            return None
+            return
         if requete and correspond:
             compteur[0] += 1
-        etiquette = self._icone(noeud) + " " + noeud.get("titre", "Sans titre")
-        tags = (noeud.get("type", "dossier"),)
+        type_noeud = noeud.get("type", "dossier")
+        if type_noeud == "document":
+            cle = categorie_de(chaine)
+            tags = ("cat-" + cle,)
+        else:
+            tags = (type_noeud,)
         if requete and correspond:
             tags = tags + ("trouve",)
         item = self.arbre.insert(parent, tk.END, iid=noeud.get("id"),
-                                 text=etiquette, tags=tags, open=bool(requete))
-        for enfant in enfants_visibles:
-            self._inserer_noeud(item, enfant, requete, compteur)
-        return item
+                                 text=self._icone(noeud) + " " + noeud.get("titre", ""),
+                                 tags=tags, open=bool(requete))
+        for e in enfants_visibles:
+            self._inserer_noeud(item, e, requete, compteur, chaine + [e])
 
     def _a_descendant_correspondant(self, noeud, requete):
-        """Vrai si le nœud ou l'un de ses descendants correspond."""
         if not requete:
             return True
         if noeud_correspond(noeud, requete):
@@ -272,39 +380,64 @@ class GestionnaireDocuments(tk.Tk):
             noeud.get("type"), "•")
 
     def on_double_clic(self, _event):
-        """Double-clic : replie/déplie le nœud cliqué."""
         item = self.arbre.focus()
         if item:
             self.arbre.item(item, open=not self.arbre.item(item, "open"))
 
     def on_selection(self, _event):
-        selection = self.arbre.selection()
-        if not selection:
+        sel = self.arbre.selection()
+        if not sel:
             return
-        self.id_selection = selection[0]
+        self.id_selection = sel[0]
         trouve = trouver_noeud(self.racine, self.id_selection)
         if trouve:
             self.afficher_fiche(trouve[0])
 
-    # -- panneau droit : fiche -------------------------------------------
+    # -- fiche ------------------------------------------------------------
 
     def afficher_fiche(self, noeud):
-        for widget in self.cadre_fiche.winfo_children():
-            widget.destroy()
+        for w in self.cadre_fiche.winfo_children():
+            w.destroy()
+        self._image_apercu = None
+        chaine = trouver_chaine(self.racine, noeud.get("id"))
         if noeud.get("type") == "document":
-            self._fiche_document(noeud)
+            self._fiche_document(noeud, chaine)
         else:
             self._fiche_dossier(noeud)
 
-    def _fiche_document(self, noeud):
+    def _fiche_document(self, noeud, chaine):
+        couleur = COULEURS_TYPES.get(categorie_de(chaine), COULEUR_DEFAUT)
         ttk.Label(self.cadre_fiche, text=noeud.get("titre", "Sans titre"),
-                  font=("TkDefaultFont", 13, "bold"), wraplength=380,
-                  justify=tk.LEFT).pack(anchor=tk.NW, pady=(0, 6))
+                  font=("TkDefaultFont", 13, "bold"), foreground=couleur,
+                  wraplength=380, justify=tk.LEFT).pack(anchor=tk.NW, pady=(0, 6))
         ttk.Label(self.cadre_fiche,
                   text="Date de parution : " + formater_date_fr(noeud.get("date", "")),
                   wraplength=380).pack(anchor=tk.NW, pady=(0, 6))
         ttk.Label(self.cadre_fiche, text=noeud.get("description", ""),
-                  wraplength=380, justify=tk.LEFT).pack(anchor=tk.NW, pady=(0, 12))
+                  wraplength=380, justify=tk.LEFT).pack(anchor=tk.NW, pady=(0, 10))
+
+        # Aperçu : image affichée en ligne ; PDF -> ouverture externe (stdlib).
+        chemin = resoudre_fichier(noeud.get("fichier", ""), self.racine_docs)
+        ext = os.path.splitext(chemin or "")[1].lower()
+        cadre_apercu = ttk.LabelFrame(self.cadre_fiche, text="Aperçu", padding=6)
+        cadre_apercu.pack(anchor=tk.NW, pady=(0, 10), fill=tk.X)
+        if chemin and os.path.isfile(chemin) and ext in EXTENSIONS_APERCU:
+            try:
+                img = tk.PhotoImage(file=chemin)
+                facteur = max(1, max(img.width(), img.height()) // 280)
+                self._image_apercu = img.subsample(facteur, facteur)
+                ttk.Label(cadre_apercu, image=self._image_apercu).pack()
+            except tk.TclError:
+                ttk.Label(cadre_apercu, text="Aperçu image illisible.",
+                          wraplength=340).pack(anchor=tk.W)
+        elif ext == ".pdf":
+            ttk.Label(cadre_apercu,
+                      text="Aperçu PDF : le rendu interne n'est pas possible avec la\n"
+                           "bibliothèque standard seule — utilisez « Ouvrir le document ».",
+                      wraplength=340, justify=tk.LEFT).pack(anchor=tk.W)
+        else:
+            ttk.Label(cadre_apercu, text="Pas d'aperçu pour ce type de fichier.",
+                      wraplength=340).pack(anchor=tk.W)
 
         boutons = ttk.Frame(self.cadre_fiche)
         boutons.pack(anchor=tk.NW)
@@ -315,56 +448,49 @@ class GestionnaireDocuments(tk.Tk):
                        command=lambda: self.ouvrir_lien(noeud)).pack(side=tk.LEFT)
 
     def _fiche_dossier(self, noeud):
-        nb_docs = compter_documents(noeud)
-        sous_familles = [e for e in noeud.get("enfants", [])
-                         if e.get("type") == "famille"]
+        nb = compter_documents(noeud)
+        sous = [e for e in noeud.get("enfants", []) if e.get("type") == "famille"]
         lignes = [
-            (noeud.get("titre", "Sans titre"), ("TkDefaultFont", 13, "bold")),
-            (f"{nb_docs} document{'s' if nb_docs > 1 else ''} contenu"
-             f"{'s' if nb_docs > 1 else ''}", None),
-            (f"{len(sous_familles)} sous-famille{'s' if len(sous_familles) > 1 else ''}"
-             + (": " + ", ".join(f["titre"] for f in sous_familles)
-                if sous_familles else ""), None),
+            (noeud.get("titre", "Sans titre"), ("TkDefaultFont", 13, "bold"), None),
+            (f"{nb} document{'s' if nb > 1 else ''} contenu{'s' if nb > 1 else ''}",
+             None, None),
+            (f"{len(sous)} sous-famille{'s' if len(sous) > 1 else ''}"
+             + (": " + ", ".join(f["titre"] for f in sous) if sous else ""), None, None),
         ]
-        for texte, police in lignes:
+        for texte, police, _ in lignes:
             ttk.Label(self.cadre_fiche, text=texte, font=police,
                       wraplength=380, justify=tk.LEFT).pack(anchor=tk.NW, pady=3)
 
-    # -- ouverture de fichiers / liens ------------------------------------
+    # -- ouverture ----------------------------------------------------------
 
     def ouvrir_fichier(self, noeud):
-        chemin = noeud.get("fichier", "")
-        if not chemin:
-            messagebox.showwarning("Aucun fichier",
-                                   "Ce document n'a pas de fichier associé.")
+        chemin = resoudre_fichier(noeud.get("fichier", ""), self.racine_docs)
+        if not noeud.get("fichier"):
+            messagebox.showwarning("Aucun fichier", "Ce document n'a pas de fichier associé.")
             return
-        chemin_complet = os.path.join(DOSSIER_APP, chemin)
-        if not os.path.isfile(chemin_complet):
-            messagebox.showerror(
-                "Fichier introuvable",
-                f"Le fichier suivant est introuvable :\n{chemin}")
+        if not (chemin and os.path.isfile(chemin)):
+            messagebox.showerror("Fichier introuvable",
+                                 f"Fichier introuvable :\n{noeud.get('fichier', '')}")
             return
         try:
             if sys.platform.startswith("win"):
-                os.startfile(chemin_complet)  # noqa: S606 - ouverture volontaire
+                os.startfile(chemin)  # noqa: S606
             elif sys.platform == "darwin":
-                subprocess.Popen(["open", chemin_complet])
+                subprocess.Popen(["open", chemin])
             else:
-                subprocess.Popen(["xdg-open", chemin_complet])
+                subprocess.Popen(["xdg-open", chemin])
         except OSError as e:
             messagebox.showerror("Erreur d'ouverture",
                                  f"Impossible d'ouvrir le fichier :\n{e}")
 
     def ouvrir_lien(self, noeud):
-        lien = noeud.get("lien", "")
-        if lien:
-            webbrowser.open(lien)
+        if noeud.get("lien"):
+            webbrowser.open(noeud["lien"])
 
     # -- recherche ----------------------------------------------------------
 
     def appliquer_recherche(self):
-        requete = self.var_recherche.get().strip().lower()
-        self.remplir_arbre(requete)
+        self.remplir_arbre(self.var_recherche.get().strip().lower())
 
     def reinitialiser_recherche(self):
         self.var_recherche.set("")
@@ -372,131 +498,289 @@ class GestionnaireDocuments(tk.Tk):
         self.id_selection = None
         self._construire_fiche_vide()
 
-    # -- édition ------------------------------------------------------------
+    # -- dossier racine des documents ---------------------------------------
+
+    def choisir_racine_docs(self):
+        chemin = filedialog.askdirectory(
+            initialdir=self.racine_docs,
+            title="Choisir le dossier racine où refléter l'arborescence")
+        if chemin:
+            self.racine_docs = chemin
+            sauvegarder_racine_docs(chemin)
+            os.makedirs(chemin, exist_ok=True)
+            messagebox.showinfo("Dossier racine", f"Dossier racine des documents :\n{chemin}")
+
+    # -- arborescence : créer / renommer / déplacer / supprimer --------------
+
+    def ajouter_conteneur(self, type_noeud):
+        if self.racine is None:
+            return
+        conteneurs = lister_conteneurs(self.racine)
+        fen = tk.Toplevel(self)
+        fen.title("Nouveau dossier" if type_noeud == "dossier" else "Nouvelle famille")
+        fen.transient(self)
+        fen.grab_set()
+        ttk.Label(fen, text="Nom :").grid(row=0, column=0, padx=8, pady=6, sticky=tk.W)
+        entree = ttk.Entry(fen, width=40)
+        entree.grid(row=0, column=1, padx=8, pady=6)
+        ttk.Label(fen, text="Sous :").grid(row=1, column=0, padx=8, pady=6, sticky=tk.W)
+        combo = ttk.Combobox(fen, state="readonly", width=37,
+                             values=[c.get("titre", "") for c in conteneurs])
+        combo.grid(row=1, column=1, padx=8, pady=6)
+        combo.current(0)
+
+        def valider():
+            titre = entree.get().strip()
+            if not titre:
+                messagebox.showwarning("Nom requis", "Indiquez un nom.", parent=fen)
+                return
+            parent = conteneurs[combo.current()]
+            nouveau = {"id": type_noeud + "-" + datetime.now().strftime("%Y%m%d%H%M%S"),
+                       "titre": titre, "type": type_noeud, "enfants": []}
+            parent.setdefault("enfants", []).append(nouveau)
+            chaine = trouver_chaine(self.racine, nouveau["id"])
+            creer_dossier_local(self.racine_docs, chaine)  # dossier local créé aussi
+            sauvegarder_donnees(self.racine)
+            self.remplir_arbre(self.var_recherche.get().strip().lower())
+            fen.destroy()
+
+        ttk.Button(fen, text="Créer", command=valider).grid(row=2, column=0,
+                                                             columnspan=2, pady=10)
+
+    def renommer_selection(self):
+        if not self._selection_conteneur():
+            return
+        noeud, parent = trouver_noeud(self.racine, self.id_selection)
+        ancien = noeud.get("titre", "")
+        nouveau = tk.simpledialog.askstring("Renommer", "Nouveau nom :",
+                                             initialvalue=ancien, parent=self)
+        if not nouveau or nouveau == ancien:
+            return
+        chaine = trouver_chaine(self.racine, noeud["id"])
+        ancien_chemin = chemin_local_noeud(self.racine_docs, chaine)
+        noeud["titre"] = nouveau
+        chaine = trouver_chaine(self.racine, noeud["id"])
+        nouveau_chemin = chemin_local_noeud(self.racine_docs, chaine)
+        if os.path.isdir(ancien_chemin) and ancien_chemin != nouveau_chemin:
+            try:
+                os.rename(ancien_chemin, nouveau_chemin)
+            except OSError as e:
+                messagebox.showwarning("Dossier local", f"Renommage local impossible :\n{e}")
+        sauvegarder_donnees(self.racine)
+        self.remplir_arbre(self.var_recherche.get().strip().lower())
+        self.on_selection(None)
+
+    def deplacer_selection(self):
+        if not self._selection_conteneur():
+            return
+        noeud, parent = trouver_noeud(self.racine, self.id_selection)
+        conteneurs = [c for c in lister_conteneurs(self.racine)
+                      if c["id"] != noeud["id"]
+                      and noeud["id"] not in [n["id"] for n in trouver_chaine(c, noeud["id"])]]
+        if not conteneurs:
+            messagebox.showinfo("Déplacer", "Aucune destination possible.")
+            return
+        fen = tk.Toplevel(self)
+        fen.title("Déplacer vers…")
+        fen.transient(self)
+        fen.grab_set()
+        ttk.Label(fen, text=f"Déplacer « {noeud.get('titre', '')} » vers :").pack(padx=10, pady=6)
+        combo = ttk.Combobox(fen, state="readonly", width=40,
+                             values=[c.get("titre", "") for c in conteneurs])
+        combo.pack(padx=10, pady=4)
+        combo.current(0)
+
+        def valider():
+            destination = conteneurs[combo.current()]
+            ancien_chemin = chemin_local_noeud(
+                self.racine_docs, trouver_chaine(self.racine, noeud["id"]))
+            parent["enfants"].remove(noeud)
+            destination.setdefault("enfants", []).append(noeud)
+            nouveau_chemin = chemin_local_noeud(
+                self.racine_docs, trouver_chaine(self.racine, noeud["id"]))
+            if os.path.isdir(ancien_chemin) and ancien_chemin != nouveau_chemin:
+                os.makedirs(os.path.dirname(nouveau_chemin), exist_ok=True)
+                try:
+                    shutil.move(ancien_chemin, nouveau_chemin)
+                except OSError as e:
+                    messagebox.showwarning("Dossier local", f"Déplacement local impossible :\n{e}")
+            sauvegarder_donnees(self.racine)
+            self.remplir_arbre(self.var_recherche.get().strip().lower())
+            fen.destroy()
+
+        ttk.Button(fen, text="Déplacer", command=valider).pack(pady=10)
+
+    def supprimer_conteneur(self):
+        if not self._selection_conteneur():
+            return
+        noeud, parent = trouver_noeud(self.racine, self.id_selection)
+        if noeud is self.racine:
+            messagebox.showinfo("Suppression", "La racine ne peut pas être supprimée.")
+            return
+        if not messagebox.askyesno(
+                "Confirmer la suppression",
+                f"Supprimer « {noeud.get('titre', '')} » et tout son contenu ?"):
+            return
+        parent["enfants"].remove(noeud)
+        chemin = chemin_local_noeud(self.racine_docs, trouver_chaine(self.racine, noeud["id"]) or [noeud])
+        if os.path.isdir(chemin):
+            try:
+                shutil.rmtree(chemin)
+            except OSError as e:
+                messagebox.showwarning("Dossier local", f"Suppression locale impossible :\n{e}")
+        sauvegarder_donnees(self.racine)
+        self.id_selection = None
+        self.remplir_arbre(self.var_recherche.get().strip().lower())
+        self._construire_fiche_vide()
+
+    def _selection_conteneur(self):
+        if not self.id_selection:
+            messagebox.showinfo("Aucune sélection", "Sélectionnez un dossier/famille dans l'arbre.")
+            return False
+        trouve = trouver_noeud(self.racine, self.id_selection)
+        if not trouve or trouve[0].get("type") not in ("dossier", "famille"):
+            messagebox.showinfo("Dossier requis", "Cette action concerne les dossiers/familles.")
+            return False
+        return True
+
+    # -- documents : ajouter / modifier / supprimer ---------------------------
 
     def formulaire_ajout(self):
         familles = lister_familles(self.racine) if self.racine else []
         if not familles:
             messagebox.showwarning("Aucune famille",
-                                   "Créez d'abord une famille dans documents.json.")
+                                   "Créez d'abord une famille (menu Arborescence).")
             return
         self._formulaire(None, familles)
 
     def formulaire_modification(self):
         if not self.id_selection:
-            messagebox.showinfo("Aucune sélection",
-                                "Sélectionnez d'abord un document dans l'arbre.")
+            messagebox.showinfo("Aucune sélection", "Sélectionnez un document dans l'arbre.")
             return
         trouve = trouver_noeud(self.racine, self.id_selection)
         if not trouve or trouve[0].get("type") != "document":
-            messagebox.showinfo("Document requis",
-                                "La modification ne concerne que les documents.")
+            messagebox.showinfo("Document requis", "Sélectionnez un document à modifier.")
             return
-        familles = lister_familles(self.racine)
-        self._formulaire(trouve[0], familles)
+        self._formulaire(trouve[0], lister_familles(self.racine))
 
     def _formulaire(self, noeud, familles):
-        """Petit formulaire d'ajout / modification d'un document."""
-        fenetre = tk.Toplevel(self)
-        titre_fen = "Modifier la fiche" if noeud else "Ajouter un document"
-        fenetre.title(titre_fen)
-        fenetre.transient(self)
-        fenetre.grab_set()
+        """Formulaire d'ajout / modification d'un document, avec copie du
+        fichier choisi dans le dossier local correspondant à la famille."""
+        fen = tk.Toplevel(self)
+        fen.title("Modifier la fiche" if noeud else "Ajouter un document")
+        fen.transient(self)
+        fen.grab_set()
 
-        valeurs = {
-            "titre": noeud.get("titre", "") if noeud else "",
-            "date": noeud.get("date", "") if noeud else "",
-            "description": noeud.get("description", "") if noeud else "",
-            "fichier": noeud.get("fichier", "") if noeud else "",
-            "lien": noeud.get("lien", "") if noeud else "",
-        }
+        valeurs = {"titre": "", "date": "", "description": "", "fichier": "", "lien": ""}
+        if noeud:
+            valeurs.update({k: noeud.get(k, "") for k in valeurs})
         champs = {}
         lignes = [("Titre", "titre"), ("Date (AAAA-MM-JJ)", "date"),
-                  ("Description", "description"), ("Fichier (chemin relatif)", "fichier"),
-                  ("Lien (optionnel)", "lien")]
+                  ("Description", "description"), ("Lien (optionnel)", "lien")]
         for i, (label, cle) in enumerate(lignes):
-            ttk.Label(fenetre, text=label).grid(row=i, column=0, sticky=tk.W, padx=8, pady=4)
-            entree = ttk.Entry(fenetre, width=45)
-            entree.insert(0, valeurs[cle])
-            entree.grid(row=i, column=1, padx=8, pady=4)
-            champs[cle] = entree
+            ttk.Label(fen, text=label).grid(row=i, column=0, sticky=tk.W, padx=8, pady=4)
+            e = ttk.Entry(fen, width=45)
+            e.insert(0, valeurs[cle])
+            e.grid(row=i, column=1, padx=8, pady=4)
+            champs[cle] = e
 
-        ttk.Label(fenetre, text="Famille parente").grid(row=len(lignes), column=0,
-                                                        sticky=tk.W, padx=8, pady=4)
-        combo = ttk.Combobox(fenetre, state="readonly", width=42,
+        # Choix du fichier local à ajouter (copié dans l'arborescence locale).
+        ttk.Label(fen, text="Fichier du document").grid(row=4, column=0, sticky=tk.W, padx=8, pady=4)
+        ligne_fichier = ttk.Frame(fen)
+        ligne_fichier.grid(row=4, column=1, padx=8, pady=4)
+        entree_fichier = ttk.Entry(ligne_fichier, width=33)
+        entree_fichier.insert(0, valeurs["fichier"])
+        entree_fichier.pack(side=tk.LEFT)
+        chemin_source = [None]
+
+        def parcourir():
+            src = filedialog.askopenfilename(title="Choisir le fichier du document")
+            if src:
+                chemin_source[0] = src
+                entree_fichier.delete(0, tk.END)
+                entree_fichier.insert(0, os.path.basename(src))
+
+        ttk.Button(ligne_fichier, text="Parcourir…", command=parcourir).pack(side=tk.LEFT, padx=4)
+
+        ttk.Label(fen, text="Famille parente").grid(row=5, column=0, sticky=tk.W, padx=8, pady=4)
+        combo = ttk.Combobox(fen, state="readonly", width=42,
                              values=[f.get("titre", "") for f in familles])
-        combo.grid(row=len(lignes), column=1, padx=8, pady=4)
-        famille_choisie = None
+        combo.grid(row=5, column=1, padx=8, pady=4)
         if noeud:
             parent = trouver_noeud(self.racine, noeud["id"])[1]
             if parent is not None:
                 combo.set(parent.get("titre", ""))
-                famille_choisie = parent
         else:
             combo.current(0)
-            famille_choisie = familles[0]
 
         def valider():
             titre = champs["titre"].get().strip()
             date = champs["date"].get().strip()
             if not titre:
-                messagebox.showwarning("Champ requis", "Le titre est obligatoire.",
-                                       parent=fenetre)
+                messagebox.showwarning("Champ requis", "Le titre est obligatoire.", parent=fen)
                 return
             if date:
                 try:
                     datetime.strptime(date, "%Y-%m-%d")
                 except ValueError:
-                    messagebox.showwarning(
-                        "Date invalide",
-                        "La date doit être au format AAAA-MM-JJ (ex. 2024-05-01).",
-                        parent=fenetre)
+                    messagebox.showwarning("Date invalide",
+                                           "Format attendu : AAAA-MM-JJ.", parent=fen)
                     return
             index = combo.current()
             if index < 0:
-                messagebox.showwarning("Famille requise",
-                                       "Choisissez une famille parente.", parent=fenetre)
+                messagebox.showwarning("Famille requise", "Choisissez une famille.", parent=fen)
                 return
             famille = familles[index]
-            donnees = {
-                "titre": titre,
-                "date": date,
-                "description": champs["description"].get().strip(),
-                "fichier": champs["fichier"].get().strip(),
-                "lien": champs["lien"].get().strip(),
-            }
+            chaine_famille = trouver_chaine(self.racine, famille["id"])
+
+            # Copie du fichier choisi dans le dossier local de la famille.
+            fichier_json = entree_fichier.get().strip()
+            if chemin_source[0]:
+                nom = os.path.basename(chemin_source[0])
+                cible = os.path.join(chemin_local_noeud(self.racine_docs, chaine_famille), nom)
+                os.makedirs(os.path.dirname(cible), exist_ok=True)
+                shutil.copy2(chemin_source[0], cible)
+                fichier_json = chemin_fichier_json(self.racine_docs, chaine_famille, nom)
+
+            donnees = {"titre": titre, "date": date,
+                       "description": champs["description"].get().strip(),
+                       "fichier": fichier_json, "lien": champs["lien"].get().strip()}
             if noeud:
+                ancienne_famille = trouver_noeud(self.racine, noeud["id"])[1]
                 noeud.update(donnees)
+                # Si la famille change, on déplace le fichier local.
+                if ancienne_famille is not None and ancienne_famille["id"] != famille["id"] \
+                        and noeud.get("fichier"):
+                    src = resoudre_fichier(donnees["fichier"], self.racine_docs)
+                    if src and os.path.isfile(src):
+                        dst_dir = chemin_local_noeud(self.racine_docs, chaine_famille)
+                        os.makedirs(dst_dir, exist_ok=True)
+                        shutil.move(src, os.path.join(dst_dir, os.path.basename(src)))
+                        noeud["fichier"] = chemin_fichier_json(
+                            self.racine_docs, chaine_famille, os.path.basename(src))
             else:
-                nouveau = {
+                famille.setdefault("enfants", []).append({
                     "id": "doc-" + datetime.now().strftime("%Y%m%d%H%M%S"),
-                    "type": "document",
-                    "enfants": [],
-                    **donnees,
-                }
-                famille.setdefault("enfants", []).append(nouveau)
+                    "type": "document", "enfants": [], **donnees})
             sauvegarder_donnees(self.racine)
             self.remplir_arbre(self.var_recherche.get().strip().lower())
             self.on_selection(None)
-            fenetre.destroy()
+            fen.destroy()
 
-        ttk.Button(fenetre, text="Enregistrer", command=valider).grid(
-            row=len(lignes) + 1, column=0, columnspan=2, pady=10)
+        ttk.Button(fen, text="Enregistrer", command=valider).grid(
+            row=6, column=0, columnspan=2, pady=10)
 
     def supprimer_selection(self):
         if not self.id_selection:
-            messagebox.showinfo("Aucune sélection",
-                                "Sélectionnez d'abord un document dans l'arbre.")
+            messagebox.showinfo("Aucune sélection", "Sélectionnez un document dans l'arbre.")
             return
         trouve = trouver_noeud(self.racine, self.id_selection)
         if not trouve or trouve[0].get("type") != "document":
-            messagebox.showinfo("Document requis",
-                                "Seuls les documents peuvent être supprimés.")
+            messagebox.showinfo("Document requis", "Sélectionnez un document à supprimer.")
             return
         noeud, parent = trouve
-        if not messagebox.askyesno(
-                "Confirmer la suppression",
-                f"Supprimer définitivement « {noeud.get('titre', '')} » ?"):
+        if not messagebox.askyesno("Confirmer la suppression",
+                                   f"Supprimer « {noeud.get('titre', '')} » ?"):
             return
         parent.get("enfants", []).remove(noeud)
         sauvegarder_donnees(self.racine)

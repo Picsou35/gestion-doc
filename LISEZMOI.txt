@@ -20,3 +20,20 @@ COMMENT AJOUTER UN DOCUMENT À LA MAIN DANS documents.json
    virgule en trop avant ] ou }).
 
 Lancer l'application :  python gestionnaire.py
+
+NOUVEAUTÉS
+----------
+- Couleurs par type de document (dans l'arbre et la fiche) :
+  instruction = vert, directive = bleu, guide = rouge, note = violet.
+  Pour changer : modifiez le dictionnaire COULEURS_TYPES en haut de
+  gestionnaire.py.
+- Menu « Arborescence » : créer / renommer / déplacer / supprimer des
+  dossiers et familles. Chaque dossier créé dans l'arbre est aussi créé
+  en local (par défaut dans ./documents, sinon dans le dossier choisi
+  via Fichier -> « Choisir le dossier racine des documents… », mémorisé
+  dans config.json).
+- Boutons « Ajouter un document » / « Modifier » / « Supprimer » en haut
+  à droite. Lors de l'ajout, « Parcourir… » copie le fichier choisi dans
+  le dossier local correspondant à la famille.
+- Aperçu : les images sont affichées dans la fiche ; pour un PDF,
+  utilisez « Ouvrir le document » (lecteur par défaut) ou « Ouvrir le lien ».
