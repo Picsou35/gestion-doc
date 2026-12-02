@@ -66,6 +66,9 @@ MOIS_FR = [
     "juillet", "août", "septembre", "octobre", "novembre", "décembre",
 ]
 
+FICHIER_EXEMPLE = os.path.join(DOSSIER_APP, "documents.exemple.json")
+
+# Repli minimal si documents.exemple.json est aussi absent.
 JSON_EXEMPLE = {
     "id": "autorite",
     "titre": "Autorité de tutelle",
@@ -84,19 +87,31 @@ JSON_EXEMPLE = {
 }
 
 
+def charger_json_exemple():
+    """Charge la base d'exemple complète (documents.exemple.json)."""
+    try:
+        with open(FICHIER_EXEMPLE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return JSON_EXEMPLE
+
+
 # ----------------------------------------------------------------------
 # Utilitaires données / chemins
 # ----------------------------------------------------------------------
 
 def charger_donnees():
-    """Charge documents.json ; en cas de problème, propose le JSON d'exemple."""
+    """Charge documents.json ; en cas de problème, propose de restaurer
+    la base d'exemple complète (documents.exemple.json)."""
     if not os.path.exists(FICHIER_DONNEES):
         if messagebox.askyesno(
             "Fichier de données introuvable",
             "Le fichier documents.json est introuvable.\n\n"
-            "Voulez-vous repartir du JSON d'exemple ?"):
-            sauvegarder_donnees(JSON_EXEMPLE)
-            return JSON_EXEMPLE
+            "Voulez-vous restaurer la base d'exemple complète\n"
+            "(documents.exemple.json) ?"):
+            exemple = charger_json_exemple()
+            sauvegarder_donnees(exemple)
+            return exemple
         return None
     try:
         with open(FICHIER_DONNEES, "r", encoding="utf-8") as f:
@@ -105,11 +120,12 @@ def charger_donnees():
         if messagebox.askyesno(
             "Fichier de données corrompu",
             f"documents.json est illisible ({e}).\n\n"
-            "Voulez-vous repartir du JSON d'exemple ?\n"
+            "Voulez-vous restaurer la base d'exemple complète ?\n"
             "(Le fichier actuel sera renommé en documents.json.bak)"):
             os.replace(FICHIER_DONNEES, FICHIER_DONNEES + ".bak")
-            sauvegarder_donnees(JSON_EXEMPLE)
-            return JSON_EXEMPLE
+            exemple = charger_json_exemple()
+            sauvegarder_donnees(exemple)
+            return exemple
         return None
 
 
@@ -423,6 +439,8 @@ class GestionnaireDocuments(tk.Tk):
         menu_fichier.add_command(label="Régénérer index.html",
                                  command=lambda: (regenerer_html(),
                                                   messagebox.showinfo("index.html", "index.html régénéré.")))
+        menu_fichier.add_command(label="Restaurer la base d'exemple…",
+                                 command=self.restaurer_exemple)
         menu_fichier.add_separator()
         menu_fichier.add_command(label="Quitter", command=self.destroy)
         menu.add_cascade(label="Fichier", menu=menu_fichier)
@@ -699,6 +717,28 @@ class GestionnaireDocuments(tk.Tk):
         self._mettre_a_jour_boutons()
 
     # -- dossier racine des documents ---------------------------------------
+
+    def restaurer_exemple(self):
+        """Restaure documents.json depuis documents.exemple.json (avec confirmation)."""
+        if not os.path.exists(FICHIER_EXEMPLE):
+            messagebox.showerror("Base d'exemple introuvable",
+                                 "documents.exemple.json est introuvable.")
+            return
+        if not messagebox.askyesno(
+                "Restaurer la base d'exemple",
+                "Remplacer documents.json actuel par la base d'exemple complète ?\n"
+                "(L'ancien fichier sera renommé en documents.json.bak)"):
+            return
+        if os.path.exists(FICHIER_DONNEES):
+            os.replace(FICHIER_DONNEES, FICHIER_DONNEES + ".bak")
+        exemple = charger_json_exemple()
+        sauvegarder_donnees(exemple)  # régénère aussi index.html
+        self.racine = exemple
+        self.id_selection = None
+        self.remplir_arbre()
+        self._construire_fiche_vide()
+        self._mettre_a_jour_boutons()
+        messagebox.showinfo("Base restaurée", "La base d'exemple a été restaurée.")
 
     def choisir_racine_docs(self):
         chemin = filedialog.askdirectory(

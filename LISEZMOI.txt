@@ -78,3 +78,12 @@ AUDIT
 - Aucun accès réseau dans l'application : pas de webbrowser/urllib/socket/
   fetch. Les liens du champ "lien" sont affichés en texte brut, jamais ouverts.
 - Seuls les fichiers locaux sont ouverts (os.startfile / open / xdg-open).
+
+BASE D'EXEMPLE
+--------------
+- documents.exemple.json = copie complète de la base (Premier ministre >
+  Ministère des Armées > directions > familles > 8 documents).
+- Si documents.json est absent ou corrompu, l'application propose de le
+  restaurer depuis cette base complète (et régénère index.html).
+- Restauration manuelle : Fichier > « Restaurer la base d'exemple… »
+  (l'ancien fichier est renommé documents.json.bak).
