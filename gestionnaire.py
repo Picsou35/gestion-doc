@@ -319,8 +319,25 @@ class GestionnaireDocuments(tk.Tk):
         self._image_apercu = None  # conserve la référence PhotoImage
 
         self._configurer_style()
+        self._poser_fond()  # image de fond discrète si présente
         self._construire_interface()
         self.remplir_arbre()
+
+    def _poser_fond(self):
+        """Image de fond (fond_satellite.png) en arrière-plan, sous les
+        panneaux opaques : la lisibilité du texte n'est pas affectée."""
+        chemin = os.path.join(DOSSIER_APP, "fond_satellite.png")
+        self._image_fond = None
+        if not os.path.exists(chemin):
+            return
+        try:
+            self._image_fond = tk.PhotoImage(file=chemin)
+            canvas = tk.Canvas(self, highlightthickness=0, bd=0)
+            canvas.place(x=0, y=0, relwidth=1, relheight=1)
+            canvas.create_image(0, 0, anchor=tk.NW, image=self._image_fond)
+            canvas.lower()
+        except tk.TclError:
+            self._image_fond = None
 
     def _configurer_style(self):
         """Thème moderne : fond clair, panneaux blancs, boutons accentués."""

@@ -9,6 +9,10 @@
   * { box-sizing:border-box; font-family:"Segoe UI", Arial, sans-serif; }
   body { margin:0; background:var(--fond); color:var(--texte); display:flex;
          flex-direction:column; height:100vh; }
+  /* Image de fond discrète (satellite) : les panneaux restent opaques. */
+  body::before { content:""; position:fixed; inset:0; z-index:0; opacity:0.16;
+                 background:url("fond_satellite.png") center/cover no-repeat; }
+  header, #barre, #corps { position:relative; z-index:1; }
   header { background:var(--panneau); padding:10px 16px; border-bottom:1px solid var(--bord); }
   header h1 { margin:0; font-size:16px; display:inline; }
   header span { color:var(--gris); font-size:12px; margin-left:12px; }
