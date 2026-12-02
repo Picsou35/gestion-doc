@@ -87,11 +87,3 @@ BASE D'EXEMPLE
   restaurer depuis cette base complète (et régénère index.html).
 - Restauration manuelle : Fichier > « Restaurer la base d'exemple… »
   (l'ancien fichier est renommé documents.json.bak).
-
-IMAGE DE FOND
--------------
-- fond_satellite.png : fond bleu nuit discret avec satellite, généré en pur
-  Python (python generer_fond.py, aucun paquet externe). Utilisé en
-  arrière-plan dans gestionnaire.py et index.html (opacité réduite côté web) ;
-  les panneaux restent opaques, la lecture n'est pas gênée. Supprimez le
-  fichier pour revenir à un fond uni.
