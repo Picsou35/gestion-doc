@@ -710,15 +710,43 @@ class GestionnaireDocuments(tk.Tk):
             destination.setdefault("enfants", []).append(noeud)
             nouveau_chemin = chemin_local_noeud(
                 self.racine_docs, trouver_chaine(self.racine, noeud["id"]))
-            if os.path.isdir(ancien_chemin) and ancien_chemin != nouveau_chemin:
+            if os.path.isdir(ancien_chemin) and os.path.abspath(ancien_chemin) != os.path.abspath(nouveau_chemin):
                 os.makedirs(os.path.dirname(nouveau_chemin), exist_ok=True)
                 try:
-                    shutil.move(ancien_chemin, nouveau_chemin)
+                    if os.path.exists(nouveau_chemin):
+                        # Fusion : on déplace le contenu dans le dossier existant.
+                        for element in os.listdir(ancien_chemin):
+                            shutil.move(os.path.join(ancien_chemin, element),
+                                        os.path.join(nouveau_chemin, element))
+                        os.rmdir(ancien_chemin)
+                    else:
+                        shutil.move(ancien_chemin, nouveau_chemin)
                 except OSError as e:
                     messagebox.showwarning("Dossier local", f"Déplacement local impossible :\n{e}")
+            # Sécurité : chaque fichier du sous-arbre suit le déplacement.
+            self._deplacer_fichiers_sous_arbre(noeud)
             sauvegarder_donnees(self.racine)
             self.remplir_arbre(self.var_recherche.get().strip().lower())
             fen.destroy()
+
+    def _deplacer_fichiers_sous_arbre(self, noeud):
+        """Déplace les fichiers des documents d'un sous-arbre vers le dossier
+        local correspondant à leur nouvelle position, et met à jour le JSON."""
+        for e in noeud.get("enfants", []):
+            if e.get("type") == "document" and e.get("fichier"):
+                src = resoudre_fichier(e["fichier"], self.racine_docs)
+                chaine = trouver_chaine(self.racine, e["id"])
+                nom = os.path.basename(e["fichier"])
+                dst_dir = chemin_local_noeud(self.racine_docs, chaine)
+                dst = os.path.join(dst_dir, nom)
+                if src and os.path.isfile(src) and os.path.abspath(src) != os.path.abspath(dst):
+                    try:
+                        os.makedirs(dst_dir, exist_ok=True)
+                        shutil.move(src, dst)
+                    except OSError:
+                        pass
+                e["fichier"] = chemin_fichier_json(self.racine_docs, chaine, nom)
+            self._deplacer_fichiers_sous_arbre(e)
 
         ttk.Button(fen, text="Déplacer", command=valider).pack(pady=10)
 

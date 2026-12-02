@@ -37,3 +37,13 @@ NOUVEAUTÉS
   le dossier local correspondant à la famille.
 - Aperçu : les images sont affichées dans la fiche ; pour un PDF,
   utilisez « Ouvrir le document » (lecteur par défaut) ou « Ouvrir le lien ».
+
+VERSION WEB (index.html)
+-----------------------
+Ouvrez index.html dans Firefox/Chrome/Edge (double-clic) : navigation,
+recherche, couleurs identiques à la version Python, et APERÇU PDF NATIF
+du navigateur (le navigateur sait rendre les PDF, contrairement à
+tkinter). Les données sont intégrées dans le fichier ; pour les mettre à
+jour, régénérez index.html à partir de documents.json (script de génération
+à la racine) ou éditez directement le bloc « const DONNEES = ... ».
+L'édition (ajouter/modifier/supprimer) reste dans la version Python.

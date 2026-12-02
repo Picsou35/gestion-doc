@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Gestionnaire de documents officiels</title>
+<style>
+  :root { --fond:#f4f6f9; --panneau:#fff; --accent:#2563eb; --texte:#1f2937;
+          --gris:#6b7280; --bord:#d7dce3; --sel:#dbeafe; }
+  * { box-sizing:border-box; font-family:"Segoe UI", Arial, sans-serif; }
+  body { margin:0; background:var(--fond); color:var(--texte); display:flex;
+         flex-direction:column; height:100vh; }
+  header { background:var(--panneau); padding:10px 16px; border-bottom:1px solid var(--bord); }
+  header h1 { margin:0; font-size:16px; display:inline; }
+  header span { color:var(--gris); font-size:12px; margin-left:12px; }
+  #barre { display:flex; gap:8px; align-items:center; padding:8px 16px; background:var(--fond); }
+  #barre input { padding:6px 10px; border:1px solid var(--bord); border-radius:6px; width:280px; }
+  #barre button { padding:6px 12px; border:1px solid var(--bord); border-radius:6px;
+                  background:var(--panneau); cursor:pointer; }
+  #resultats { color:var(--gris); font-size:12px; margin-left:8px; }
+  #corps { display:flex; flex:1; overflow:hidden; padding:0 12px 12px; gap:12px; }
+  #arbre { width:42%; background:var(--panneau); border:1px solid var(--bord);
+           border-radius:8px; overflow:auto; padding:8px; }
+  #fiche { flex:1; background:var(--panneau); border:1px solid var(--bord);
+           border-radius:8px; overflow:auto; padding:16px; }
+  ul { list-style:none; padding-left:16px; margin:0; }
+  li { margin:2px 0; }
+  .noeud { cursor:pointer; padding:3px 6px; border-radius:5px; white-space:nowrap; }
+  .noeud:hover { background:#eef2f7; }
+  .noeud.actif { background:var(--sel); }
+  .noeud.trouve { font-weight:bold; color:#b00000; }
+  .dossier > .noeud { font-weight:bold; }
+  .famille > .noeud { font-weight:bold; color:#7a4d00; }
+  .c-instruction { color:#008000; } .c-directive { color:#0000CC; }
+  .c-guide { color:#CC0000; } .c-note { color:#800080; } .c-defaut { color:#333; }
+  .fleche { display:inline-block; width:14px; cursor:pointer; user-select:none; color:var(--gris); }
+  h2 { margin:0 0 6px; font-size:18px; }
+  .date { color:var(--gris); margin-bottom:8px; }
+  .desc { margin-bottom:12px; line-height:1.4; }
+  #apercu { border:1px solid var(--bord); border-radius:8px; background:#fafafa;
+            padding:10px; margin-bottom:12px; }
+  #apercu iframe, #apercu img { width:100%; height:420px; border:0; border-radius:4px; background:#fff; }
+  #apercu .vide { color:var(--gris); }
+  .boutons button { margin-right:8px; padding:7px 14px; border-radius:6px; cursor:pointer;
+                   border:1px solid var(--bord); background:var(--panneau); }
+  .boutons .accent { background:var(--accent); color:#fff; border-color:var(--accent); }
+  a { color:var(--accent); }
+</style>
+</head>
+<body>
+<header><h1>Gestionnaire de documents officiels</h1><span>Bibliothèque réglementaire — version web</span></header>
+<div id="barre">
+  <input id="recherche" placeholder="Rechercher (titre, description)…" oninput="filtrer()">
+  <button onclick="reinitialiser()">Réinitialiser</button>
+  <span id="resultats"></span>
+</div>
+<div id="corps">
+  <div id="arbre"><ul id="liste"></ul></div>
+  <div id="fiche"><p style="color:var(--gris)">Sélectionnez un élément dans l'arbre à gauche.</p></div>
+</div>
+<script>
+const DONNEES = {
+  "id": "autorite",
+  "titre": "Autorité de tutelle",
+  "type": "dossier",
+  "enfants": [
+    {
+      "id": "dgnum",
+      "titre": "DGNUM — Direction générale du numérique",
+      "type": "dossier",
+      "enfants": [
+        {
+          "id": "dgnum-instructions",
+          "titre": "Instructions",
+          "type": "famille",
+          "enfants": [
+            {
+              "id": "im-1300",
+              "titre": "Instruction n°1300",
+              "type": "document",
+              "date": "2020-11-15",
+              "description": "Instruction générale interministérielle sur la protection du secret de la défense nationale. Elle fixe les règles de classification, de stockage et de transmission des informations protégées.",
+              "fichier": "documents/instructions/im-1300.pdf",
+              "lien": "https://www.legifrance.gouv.fr",
+              "enfants": []
+            },
+            {
+              "id": "im-2201",
+              "titre": "Instruction n°2201",
+              "type": "document",
+              "date": "2021-06-02",
+              "description": "Instruction relative à la sécurité des systèmes d'information des ministères. Elle décrit les mesures organisationnelles et techniques minimales à mettre en œuvre.",
+              "fichier": "documents/instructions/im-2201.pdf",
+              "enfants": []
+            }
+          ]
+        },
+        {
+          "id": "dgnum-guides",
+          "titre": "Guides",
+          "type": "famille",
+          "enfants": [
+            {
+              "id": "guide-chantier",
+              "titre": "Guide de conduite de projet numérique",
+              "type": "document",
+              "date": "2022-03-10",
+              "description": "Guide pratique pour mener un projet numérique de bout en bout : cadrage, agile, recette et mise en production.",
+              "fichier": "documents/guides/guide-chantier.pdf",
+              "enfants": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cabinet",
+      "titre": "CABINET",
+      "type": "dossier",
+      "enfants": [
+        {
+          "id": "cabinet-directives",
+          "titre": "Directives",
+          "type": "famille",
+          "enfants": [
+            {
+              "id": "dir-2023-01",
+              "titre": "Directive 2023-01 — accueil du public",
+              "type": "document",
+              "date": "2023-01-20",
+              "description": "Directive fixant les modalités d'accueil physique et téléphonique du public dans les services.",
+              "fichier": "documents/directives/dir-2023-01.pdf",
+              "lien": "https://www.service-public.fr",
+              "enfants": []
+            },
+            {
+              "id": "dir-2023-07",
+              "titre": "Directive 2023-07 — gestion des congés",
+              "type": "document",
+              "date": "2023-09-05",
+              "description": "Directive précisant les règles de pose et de validation des congés annuels dans l'ensemble des directions.",
+              "fichier": "documents/directives/dir-2023-07.pdf",
+              "enfants": []
+            }
+          ]
+        },
+        {
+          "id": "cabinet-notes",
+          "titre": "Notes",
+          "type": "famille",
+          "enfants": []
+        }
+      ]
+    },
+    {
+      "id": "dpid",
+      "titre": "DPID — Direction de la prospective et de l'innovation documentaire",
+      "type": "dossier",
+      "enfants": [
+        {
+          "id": "dpid-instructions",
+          "titre": "Instructions",
+          "type": "famille",
+          "enfants": [
+            {
+              "id": "im-900",
+              "titre": "Instruction n°900",
+              "type": "document",
+              "date": "2018-04-30",
+              "description": "Instruction sur l'archivage électronique des documents administratifs et la valeur probante des copies numériques.",
+              "fichier": "documents/instructions/im-900.pdf",
+              "enfants": []
+            }
+          ]
+        },
+        {
+          "id": "dpid-guides",
+          "titre": "Guides",
+          "type": "famille",
+          "enfants": [
+            {
+              "id": "guide-redaction",
+              "titre": "Guide de rédaction des documents officiels",
+              "type": "document",
+              "date": "2022-11-08",
+              "description": "Guide de bonnes pratiques rédactionnelles : structure, formules de politesse, mentions obligatoires et mise en page.",
+              "fichier": "documents/guides/guide-redaction.pdf",
+              "enfants": []
+            }
+          ]
+        },
+        {
+          "id": "dpid-notes",
+          "titre": "Notes",
+          "type": "famille",
+          "enfants": [
+            {
+              "id": "note-2024-11",
+              "titre": "Note de cadrage 2024-11",
+              "type": "document",
+              "date": "2024-10-02",
+              "description": "Note de cadrage présentant les priorités documentaires de la direction pour l'année à venir.",
+              "fichier": "documents/notes/note-2024-11.pdf",
+              "enfants": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+;
+const COULEURS = {instruction:"c-instruction", directive:"c-directive", guide:"c-guide", note:"c-note"};
+const MOIS = ["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"];
+let requete = "";
+
+function categorie(chaine) {
+  for (let i = chaine.length - 1; i >= 0; i--) {
+    if (chaine[i].type === "famille") {
+      const t = chaine[i].titre.toLowerCase();
+      for (const c in COULEURS) if (t.includes(c)) return c;
+      return "defaut";
+    }
+  }
+  return "defaut";
+}
+function correspond(n, q) {
+  return !q || (n.titre + " " + (n.description || "")).toLowerCase().includes(q);
+}
+function aDescendant(n, q) {
+  if (correspond(n, q)) return true;
+  return (n.enfants || []).some(e => aDescendant(e, q));
+}
+function icone(n) { return n.type === "dossier" ? "📁" : n.type === "famille" ? "🗂" : "📄"; }
+function dateFr(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
+  return m ? `${parseInt(m[3])} ${MOIS[m[2]-1]} ${m[1]}` : (iso || "Date inconnue");
+}
+function construire(n, chaine, parentUl, compteur) {
+  const q = requete;
+  const ok = correspond(n, q);
+  const visibles = (n.enfants || []).filter(e => aDescendant(e, q));
+  if (q && !ok && visibles.length === 0) return;
+  if (q && ok) compteur.n++;
+  const li = document.createElement("li");
+  li.className = n.type;
+  const div = document.createElement("div");
+  div.className = "noeud" + (ok && q ? " trouve" : "") +
+    (n.type === "document" ? " " + (COULEURS[categorie(chaine)] || "c-defaut") : "");
+  const fleche = document.createElement("span");
+  fleche.className = "fleche";
+  fleche.textContent = (n.enfants && n.enfants.length) ? "▸" : " ";
+  div.appendChild(fleche);
+  div.appendChild(document.createTextNode(" " + icone(n) + " " + n.titre));
+  div.onclick = () => { fleche.textContent = fleche.textContent === "▸" ? "▾" : "▸";
+                         ul.style.display = ul.style.display === "none" ? "" : "none";
+                         afficher(n, chaine); };
+  fleche.onclick = (e) => { e.stopPropagation();
+    fleche.textContent = fleche.textContent === "▸" ? "▾" : "▸";
+    ul.style.display = ul.style.display === "none" ? "" : "none"; };
+  li.appendChild(div);
+  const ul = document.createElement("ul");
+  if (!q) { fleche.textContent = "▾"; }
+  visibles.forEach(e => construire(e, chaine.concat([e]), ul, compteur));
+  li.appendChild(ul);
+  parentUl.appendChild(li);
+  if (q) ul.style.display = "";
+}
+function remplir() {
+  const ul = document.getElementById("liste");
+  ul.innerHTML = "";
+  const c = {n: 0};
+  construire(DONNEES, [DONNEES], ul, c);
+  document.getElementById("resultats").textContent =
+    requete ? `${c.n} résultat${c.n > 1 ? "s" : ""}` : "";
+}
+function filtrer() { requete = document.getElementById("recherche").value.trim().toLowerCase(); remplir(); }
+function reinitialiser() { document.getElementById("recherche").value = ""; requete = ""; remplir(); }
+function afficher(n, chaine) {
+  document.querySelectorAll(".noeud").forEach(e => e.classList.remove("actif"));
+  event && event.currentTarget && event.currentTarget.classList.add("actif");
+  const f = document.getElementById("fiche");
+  if (n.type === "document") {
+    const coul = {instruction:"#008000", directive:"#0000CC", guide:"#CC0000", note:"#800080"}[categorie(chaine)] || "#333";
+    const ext = (n.fichier || "").split(".").pop().toLowerCase();
+    let apercu = "";
+    if (n.fichier && ["png","jpg","jpeg","gif"].includes(ext))
+      apercu = `<img src="${n.fichier}" alt="aperçu">`;
+    else if (n.fichier && ext === "pdf")
+      apercu = `<iframe src="${n.fichier}" title="aperçu PDF"></iframe>`;
+    else if (n.fichier)
+      apercu = `<p class="vide">Pas d'aperçu pour ce type de fichier.</p>`;
+    else apercu = `<p class="vide">Aucun fichier associé.</p>`;
+    f.innerHTML = `<h2 style="color:${coul}">${n.titre}</h2>
+      <p class="date">Date de parution : ${dateFr(n.date)}</p>
+      <p class="desc">${n.description || ""}</p>
+      <div id="apercu"><strong>Aperçu</strong><br>${apercu}</div>
+      <div class="boutons">
+        ${n.fichier ? `<a href="${n.fichier}" target="_blank"><button class="accent">Ouvrir le document</button></a>` : ""}
+        ${n.lien ? `<a href="${n.lien}" target="_blank"><button>Ouvrir le lien</button></a>` : ""}
+      </div>`;
+  } else {
+    const docs = (function compter(x){ return x.type === "document" ? 1 : (x.enfants||[]).reduce((s,e)=>s+compter(e),0); })(n);
+    const sous = (n.enfants || []).filter(e => e.type === "famille");
+    f.innerHTML = `<h2>${n.titre}</h2>
+      <p class="desc">${docs} document${docs > 1 ? "s" : ""} contenu${docs > 1 ? "s" : ""}<br>
+      ${sous.length} sous-famille${sous.length > 1 ? "s" : ""}${sous.length ? " : " + sous.map(s => s.titre).join(", ") : ""}</p>`;
+  }
+}
+remplir();
+</script>
+</body>
+</html>
