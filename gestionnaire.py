@@ -51,6 +51,17 @@ COULEUR_DEFAUT = "#333333"
 
 EXTENSIONS_APERCU = (".png", ".jpg", ".jpeg", ".gif", ".ppm")
 
+# Palette de l'interface (thème « clam » personnalisé, multiplateforme).
+COULEUR_FOND = "#f4f6f9"
+COULEUR_PANNEAU = "#ffffff"
+COULEUR_ACCENT = "#2563eb"
+COULEUR_ACCENT_FONCE = "#1d4ed8"
+COULEUR_TEXTE = "#1f2937"
+COULEUR_GRIS = "#6b7280"
+COULEUR_BORDURE = "#d7dce3"
+COULEUR_SELECTION = "#dbeafe"
+POLICE = ("Segoe UI", 10)
+
 MOIS_FR = [
     "janvier", "février", "mars", "avril", "mai", "juin",
     "juillet", "août", "septembre", "octobre", "novembre", "décembre",
@@ -229,6 +240,21 @@ def resoudre_fichier(fichier, racine_docs):
     return os.path.join(DOSSIER_APP, fichier)
 
 
+def extraire_infos_pdf(chemin):
+    """Infos affichables pour un PDF avec la bibliothèque standard seule :
+    taille du fichier et nombre de pages estimé (occurrences /Type /Page)."""
+    infos = {"taille": "", "pages": None}
+    try:
+        taille = os.path.getsize(chemin)
+        infos["taille"] = f"{taille / 1024:.0f} Ko" if taille < 1024 * 1024 else f"{taille / 1048576:.1f} Mo"
+        with open(chemin, "rb") as f:
+            contenu = f.read()
+        infos["pages"] = len(re.findall(rb"/Type\s*/Page[^s]", contenu)) or None
+    except OSError:
+        pass
+    return infos
+
+
 def chemin_fichier_json(racine_docs, chaine_famille, nom_fichier):
     """Chemin stocké dans le JSON, relatif au dossier de l'application
     quand on utilise la racine par défaut, relatif à la racine choisie sinon."""
@@ -256,13 +282,64 @@ class GestionnaireDocuments(tk.Tk):
         self.id_selection = None
         self._image_apercu = None  # conserve la référence PhotoImage
 
+        self._configurer_style()
         self._construire_interface()
         self.remplir_arbre()
+
+    def _configurer_style(self):
+        """Thème moderne : fond clair, panneaux blancs, boutons accentués."""
+        self.configure(bg=COULEUR_FOND)
+        style = ttk.Style(self)
+        try:
+            style.theme_use("clam")
+        except tk.TclError:
+            pass
+        style.configure(".", background=COULEUR_FOND, foreground=COULEUR_TEXTE,
+                        font=POLICE)
+        style.configure("TFrame", background=COULEUR_FOND)
+        style.configure("Header.TFrame", background=COULEUR_PANNEAU)
+        style.configure("Panel.TFrame", background=COULEUR_PANNEAU)
+        style.configure("TLabel", background=COULEUR_FOND, foreground=COULEUR_TEXTE,
+                        font=POLICE)
+        style.configure("Header.TLabel", background=COULEUR_PANNEAU,
+                        foreground=COULEUR_TEXTE)
+        style.configure("Titre.TLabel", background=COULEUR_PANNEAU,
+                        font=(POLICE[0], 13, "bold"))
+        style.configure("SousTitre.TLabel", background=COULEUR_PANNEAU,
+                        foreground=COULEUR_GRIS, font=(POLICE[0], 9))
+        style.configure("Panel.TLabel", background=COULEUR_PANNEAU)
+        style.configure("Gris.TLabel", background=COULEUR_FOND, foreground=COULEUR_GRIS)
+        style.configure("TButton", font=POLICE, padding=(10, 5))
+        style.configure("Accent.TButton", background=COULEUR_ACCENT,
+                        foreground="#ffffff", font=(POLICE[0], 10, "bold"))
+        style.map("Accent.TButton", background=[("active", COULEUR_ACCENT_FONCE)])
+        style.configure("TEntry", fieldbackground=COULEUR_PANNEAU)
+        style.configure("Card.TLabelframe", background=COULEUR_PANNEAU,
+                        bordercolor=COULEUR_BORDURE)
+        style.configure("Card.TLabelframe.Label", background=COULEUR_PANNEAU,
+                        foreground=COULEUR_GRIS, font=(POLICE[0], 9, "bold"))
+        style.configure("Treeview", background=COULEUR_PANNEAU,
+                        fieldbackground=COULEUR_PANNEAU, foreground=COULEUR_TEXTE,
+                        rowheight=26, font=POLICE)
+        style.configure("Treeview.Heading", font=(POLICE[0], 10, "bold"),
+                        background=COULEUR_FOND, foreground=COULEUR_TEXTE)
+        style.map("Treeview", background=[("selected", COULEUR_SELECTION)],
+                  foreground=[("selected", COULEUR_TEXTE)])
+        style.configure("TPanedwindow", background=COULEUR_FOND)
 
     # -- interface --------------------------------------------------------
 
     def _construire_interface(self):
-        barre = ttk.Frame(self, padding=6)
+        # Bandeau d'en-tête.
+        entete = ttk.Frame(self, style="Header.TFrame", padding=(12, 8))
+        entete.pack(side=tk.TOP, fill=tk.X)
+        ttk.Label(entete, text="Gestionnaire de documents officiels",
+                  style="Titre.TLabel").pack(side=tk.LEFT)
+        ttk.Label(entete, text="Bibliothèque réglementaire",
+                  style="SousTitre.TLabel").pack(side=tk.LEFT, padx=(12, 0), pady=(6, 0))
+
+        # Barre de recherche + actions.
+        barre = ttk.Frame(self, padding=(8, 6))
         barre.pack(side=tk.TOP, fill=tk.X)
         ttk.Label(barre, text="Rechercher :").pack(side=tk.LEFT)
         self.var_recherche = tk.StringVar()
@@ -272,9 +349,9 @@ class GestionnaireDocuments(tk.Tk):
         entree.bind("<Return>", lambda _e: self.appliquer_recherche())
         ttk.Button(barre, text="Réinitialiser",
                    command=self.reinitialiser_recherche).pack(side=tk.LEFT, padx=5)
-        self.label_resultats = ttk.Label(barre, text="")
+        self.label_resultats = ttk.Label(barre, text="", style="Gris.TLabel")
         self.label_resultats.pack(side=tk.LEFT, padx=10)
-        ttk.Button(barre, text="Ajouter un document",
+        ttk.Button(barre, text="Ajouter un document", style="Accent.TButton",
                    command=self.formulaire_ajout).pack(side=tk.RIGHT, padx=3)
         ttk.Button(barre, text="Modifier",
                    command=self.formulaire_modification).pack(side=tk.RIGHT, padx=3)
@@ -282,9 +359,9 @@ class GestionnaireDocuments(tk.Tk):
                    command=self.supprimer_selection).pack(side=tk.RIGHT, padx=3)
 
         panneaux = ttk.PanedWindow(self, orient=tk.HORIZONTAL)
-        panneaux.pack(fill=tk.BOTH, expand=True, padx=6, pady=6)
+        panneaux.pack(fill=tk.BOTH, expand=True, padx=8, pady=(0, 8))
 
-        cadre_arbre = ttk.Frame(panneaux)
+        cadre_arbre = ttk.Frame(panneaux, style="Panel.TFrame", padding=6)
         self.arbre = ttk.Treeview(cadre_arbre, show="tree")
         self.arbre.tag_configure("dossier", font=("TkDefaultFont", 9, "bold"))
         self.arbre.tag_configure("famille", font=("TkDefaultFont", 9, "bold"),
@@ -302,7 +379,7 @@ class GestionnaireDocuments(tk.Tk):
         defil.pack(side=tk.RIGHT, fill=tk.Y)
         panneaux.add(cadre_arbre, weight=3)
 
-        self.cadre_fiche = ttk.Frame(panneaux, padding=12)
+        self.cadre_fiche = ttk.Frame(panneaux, style="Panel.TFrame", padding=14)
         panneaux.add(self.cadre_fiche, weight=2)
 
         menu = tk.Menu(self)
@@ -313,8 +390,8 @@ class GestionnaireDocuments(tk.Tk):
         menu_fichier.add_command(label="Quitter", command=self.destroy)
         menu.add_cascade(label="Fichier", menu=menu_fichier)
         menu_arb = tk.Menu(menu, tearoff=0)
-        menu_arb.add_command(label="Nouveau dossier", command=lambda: self.ajouter_conteneur("dossier"))
-        menu_arb.add_command(label="Nouvelle famille", command=lambda: self.ajouter_conteneur("famille"))
+        menu_arb.add_command(label="Nouvel élément (dossier ou famille)…",
+                             command=self.ajouter_conteneur)
         menu_arb.add_command(label="Renommer", command=self.renommer_selection)
         menu_arb.add_command(label="Déplacer vers…", command=self.deplacer_selection)
         menu_arb.add_command(label="Supprimer le dossier/famille", command=self.supprimer_conteneur)
@@ -328,6 +405,7 @@ class GestionnaireDocuments(tk.Tk):
             w.destroy()
         ttk.Label(self.cadre_fiche,
                   text="Sélectionnez un élément dans l'arbre à gauche.",
+                  style="Panel.TLabel", foreground=COULEUR_GRIS,
                   wraplength=380).pack(anchor=tk.NW)
 
     # -- arbre ------------------------------------------------------------
@@ -408,36 +486,53 @@ class GestionnaireDocuments(tk.Tk):
     def _fiche_document(self, noeud, chaine):
         couleur = COULEURS_TYPES.get(categorie_de(chaine), COULEUR_DEFAUT)
         ttk.Label(self.cadre_fiche, text=noeud.get("titre", "Sans titre"),
-                  font=("TkDefaultFont", 13, "bold"), foreground=couleur,
-                  wraplength=380, justify=tk.LEFT).pack(anchor=tk.NW, pady=(0, 6))
+                  style="Panel.TLabel", font=(POLICE[0], 13, "bold"),
+                  foreground=couleur, wraplength=380,
+                  justify=tk.LEFT).pack(anchor=tk.NW, pady=(0, 6))
         ttk.Label(self.cadre_fiche,
                   text="Date de parution : " + formater_date_fr(noeud.get("date", "")),
-                  wraplength=380).pack(anchor=tk.NW, pady=(0, 6))
+                  style="Panel.TLabel", wraplength=380).pack(anchor=tk.NW, pady=(0, 6))
         ttk.Label(self.cadre_fiche, text=noeud.get("description", ""),
-                  wraplength=380, justify=tk.LEFT).pack(anchor=tk.NW, pady=(0, 10))
+                  style="Panel.TLabel", wraplength=380,
+                  justify=tk.LEFT).pack(anchor=tk.NW, pady=(0, 10))
 
-        # Aperçu : image affichée en ligne ; PDF -> ouverture externe (stdlib).
+        # Aperçu : image affichée en ligne ; PDF -> fiche PDF (métadonnées)
+        # puis ouverture dans le lecteur par défaut (stdlib ne rend pas le PDF).
         chemin = resoudre_fichier(noeud.get("fichier", ""), self.racine_docs)
         ext = os.path.splitext(chemin or "")[1].lower()
-        cadre_apercu = ttk.LabelFrame(self.cadre_fiche, text="Aperçu", padding=6)
+        cadre_apercu = ttk.LabelFrame(self.cadre_fiche, text="Aperçu",
+                                      style="Card.TLabelframe", padding=8)
         cadre_apercu.pack(anchor=tk.NW, pady=(0, 10), fill=tk.X)
         if chemin and os.path.isfile(chemin) and ext in EXTENSIONS_APERCU:
             try:
                 img = tk.PhotoImage(file=chemin)
                 facteur = max(1, max(img.width(), img.height()) // 280)
                 self._image_apercu = img.subsample(facteur, facteur)
-                ttk.Label(cadre_apercu, image=self._image_apercu).pack()
+                ttk.Label(cadre_apercu, image=self._image_apercu,
+                          background=COULEUR_PANNEAU).pack()
             except tk.TclError:
                 ttk.Label(cadre_apercu, text="Aperçu image illisible.",
-                          wraplength=340).pack(anchor=tk.W)
-        elif ext == ".pdf":
+                          style="Panel.TLabel", wraplength=340).pack(anchor=tk.W)
+        elif ext == ".pdf" and chemin and os.path.isfile(chemin):
+            infos = extraire_infos_pdf(chemin)
+            resume = f"📄 {os.path.basename(chemin)}"
+            details = []
+            if infos["taille"]:
+                details.append(infos["taille"])
+            if infos["pages"]:
+                details.append(f"~{infos['pages']} page{'s' if infos['pages'] > 1 else ''}")
+            if details:
+                resume += " — " + ", ".join(details)
+            ttk.Label(cadre_apercu, text=resume, style="Panel.TLabel",
+                      font=(POLICE[0], 10, "bold"), wraplength=340).pack(anchor=tk.W)
             ttk.Label(cadre_apercu,
-                      text="Aperçu PDF : le rendu interne n'est pas possible avec la\n"
-                           "bibliothèque standard seule — utilisez « Ouvrir le document ».",
-                      wraplength=340, justify=tk.LEFT).pack(anchor=tk.W)
+                      text="Le rendu des pages n'est pas possible avec la bibliothèque\n"
+                           "standard seule : ouvrez le PDF dans votre lecteur habituel.",
+                      style="Panel.TLabel", foreground=COULEUR_GRIS,
+                      wraplength=340, justify=tk.LEFT).pack(anchor=tk.W, pady=(4, 0))
         else:
-            ttk.Label(cadre_apercu, text="Pas d'aperçu pour ce type de fichier.",
-                      wraplength=340).pack(anchor=tk.W)
+            ttk.Label(cadre_apercu, text="Pas d'aperçu pour ce fichier.",
+                      style="Panel.TLabel", wraplength=340).pack(anchor=tk.W)
 
         boutons = ttk.Frame(self.cadre_fiche)
         boutons.pack(anchor=tk.NW)
@@ -458,8 +553,9 @@ class GestionnaireDocuments(tk.Tk):
              + (": " + ", ".join(f["titre"] for f in sous) if sous else ""), None, None),
         ]
         for texte, police, _ in lignes:
-            ttk.Label(self.cadre_fiche, text=texte, font=police,
-                      wraplength=380, justify=tk.LEFT).pack(anchor=tk.NW, pady=3)
+            ttk.Label(self.cadre_fiche, text=texte, style="Panel.TLabel",
+                      font=police, wraplength=380,
+                      justify=tk.LEFT).pack(anchor=tk.NW, pady=3)
 
     # -- ouverture ----------------------------------------------------------
 
@@ -504,33 +600,48 @@ class GestionnaireDocuments(tk.Tk):
         chemin = filedialog.askdirectory(
             initialdir=self.racine_docs,
             title="Choisir le dossier racine où refléter l'arborescence")
-        if chemin:
-            self.racine_docs = chemin
-            sauvegarder_racine_docs(chemin)
-            os.makedirs(chemin, exist_ok=True)
-            messagebox.showinfo("Dossier racine", f"Dossier racine des documents :\n{chemin}")
+        if not chemin:
+            return
+        self.racine_docs = chemin
+        sauvegarder_racine_docs(chemin)
+        # L'arborescence complète est créée immédiatement dans ce dossier.
+        for conteneur in lister_conteneurs(self.racine):
+            creer_dossier_local(chemin, trouver_chaine(self.racine, conteneur["id"]))
+        messagebox.showinfo("Dossier racine",
+                            f"Dossier racine des documents :\n{chemin}\n"
+                            "L'arborescence y a été recréée.")
 
     # -- arborescence : créer / renommer / déplacer / supprimer --------------
 
-    def ajouter_conteneur(self, type_noeud):
+    def ajouter_conteneur(self):
+        """Crée un dossier (niveau intermédiaire) ou une famille (catégorie
+        de documents) ; le dossier local correspondant est créé aussi."""
         if self.racine is None:
             return
         conteneurs = lister_conteneurs(self.racine)
         fen = tk.Toplevel(self)
-        fen.title("Nouveau dossier" if type_noeud == "dossier" else "Nouvelle famille")
+        fen.title("Nouvel élément de l'arborescence")
         fen.transient(self)
         fen.grab_set()
-        ttk.Label(fen, text="Nom :").grid(row=0, column=0, padx=8, pady=6, sticky=tk.W)
+        var_type = tk.StringVar(value="famille")
+        ttk.Label(fen, text="Type :").grid(row=0, column=0, padx=8, pady=6, sticky=tk.W)
+        ttk.Radiobutton(fen, text="Famille — catégorie de documents "
+                                   "(Instructions, Guides, Notes…)",
+                        variable=var_type, value="famille").grid(row=0, column=1, sticky=tk.W)
+        ttk.Radiobutton(fen, text="Dossier — niveau intermédiaire (ex. une direction)",
+                        variable=var_type, value="dossier").grid(row=1, column=1, sticky=tk.W)
+        ttk.Label(fen, text="Nom :").grid(row=2, column=0, padx=8, pady=6, sticky=tk.W)
         entree = ttk.Entry(fen, width=40)
-        entree.grid(row=0, column=1, padx=8, pady=6)
-        ttk.Label(fen, text="Sous :").grid(row=1, column=0, padx=8, pady=6, sticky=tk.W)
+        entree.grid(row=2, column=1, padx=8, pady=6)
+        ttk.Label(fen, text="Sous :").grid(row=3, column=0, padx=8, pady=6, sticky=tk.W)
         combo = ttk.Combobox(fen, state="readonly", width=37,
                              values=[c.get("titre", "") for c in conteneurs])
-        combo.grid(row=1, column=1, padx=8, pady=6)
+        combo.grid(row=3, column=1, padx=8, pady=6)
         combo.current(0)
 
         def valider():
             titre = entree.get().strip()
+            type_noeud = var_type.get()
             if not titre:
                 messagebox.showwarning("Nom requis", "Indiquez un nom.", parent=fen)
                 return
@@ -544,8 +655,9 @@ class GestionnaireDocuments(tk.Tk):
             self.remplir_arbre(self.var_recherche.get().strip().lower())
             fen.destroy()
 
-        ttk.Button(fen, text="Créer", command=valider).grid(row=2, column=0,
-                                                             columnspan=2, pady=10)
+        ttk.Button(fen, text="Créer", style="Accent.TButton",
+                   command=valider).grid(row=4, column=0, pady=10, padx=8)
+        ttk.Button(fen, text="Annuler", command=fen.destroy).grid(row=4, column=1, pady=10, sticky=tk.W)
 
     def renommer_selection(self):
         if not self._selection_conteneur():
@@ -767,8 +879,10 @@ class GestionnaireDocuments(tk.Tk):
             self.on_selection(None)
             fen.destroy()
 
-        ttk.Button(fen, text="Enregistrer", command=valider).grid(
-            row=6, column=0, columnspan=2, pady=10)
+        ttk.Button(fen, text="Enregistrer", style="Accent.TButton",
+                   command=valider).grid(row=6, column=0, pady=10, padx=8)
+        ttk.Button(fen, text="Annuler", command=fen.destroy).grid(
+            row=6, column=1, pady=10, sticky=tk.W)
 
     def supprimer_selection(self):
         if not self.id_selection:
