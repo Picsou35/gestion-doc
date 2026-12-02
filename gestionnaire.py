@@ -391,13 +391,13 @@ class GestionnaireDocuments(tk.Tk):
                                          style="Accent.TButton",
                                          command=self.formulaire_ajout)
         self.bouton_ajouter.pack(side=tk.RIGHT, padx=3)
-        self.bouton_deplacer = ttk.Button(barre, text="Déplacer le dossier vers…",
+        self.bouton_deplacer = ttk.Button(barre, text="Déplacer…",
                                           command=self.deplacer_selection)
         self.bouton_deplacer.pack(side=tk.RIGHT, padx=3)
-        self.bouton_supprimer = ttk.Button(barre, text="Supprimer le document",
+        self.bouton_supprimer = ttk.Button(barre, text="Supprimer",
                                            command=self.supprimer_selection)
         self.bouton_supprimer.pack(side=tk.RIGHT, padx=3)
-        self.bouton_modifier = ttk.Button(barre, text="Modifier le document",
+        self.bouton_modifier = ttk.Button(barre, text="Modifier",
                                           command=self.formulaire_modification)
         self.bouton_modifier.pack(side=tk.RIGHT, padx=3)
         self._mettre_a_jour_boutons()
@@ -465,18 +465,41 @@ class GestionnaireDocuments(tk.Tk):
 
     # -- arbre ------------------------------------------------------------
 
+    def _ids_ouverts(self, parent=""):
+        """Ensemble des id des nœuds actuellement dépliés (récursif)."""
+        ouverts = set()
+        for item in self.arbre.get_children(parent):
+            if self.arbre.item(item, "open"):
+                ouverts.add(item)
+            ouverts |= self._ids_ouverts(item)
+        return ouverts
+
     def remplir_arbre(self, requete=""):
+        ouverts = self._ids_ouverts()
         self.arbre.delete(*self.arbre.get_children())
         if self.racine is None:
             return
         compteur = [0]
         self._inserer_noeud("", self.racine, requete, compteur, [self.racine])
+        # On rouvre les nœuds qui étaient dépliés (l'arbre garde son état).
+        for item in self.arbre.get_children():
+            self._rouvrir(item, ouverts)
         if requete:
             n = compteur[0]
             self.label_resultats.config(
                 text=f"{n} résultat{'s' if n > 1 else ''}")
         else:
             self.label_resultats.config(text="")
+        # On restaure la sélection si le nœud existe encore.
+        if self.id_selection and self.arbre.exists(self.id_selection):
+            self.arbre.selection_set(self.id_selection)
+            self.arbre.see(self.id_selection)
+
+    def _rouvrir(self, item, ouverts):
+        if item in ouverts:
+            self.arbre.item(item, open=True)
+        for enfant in self.arbre.get_children(item):
+            self._rouvrir(enfant, ouverts)
 
     def _inserer_noeud(self, parent, noeud, requete, compteur, chaine):
         correspond = not requete or noeud_correspond(noeud, requete)
@@ -1058,9 +1081,10 @@ class GestionnaireDocuments(tk.Tk):
                         noeud["fichier"] = chemin_fichier_json(
                             chaine_famille, os.path.basename(src))
             else:
-                famille.setdefault("enfants", []).append({
-                    "id": "doc-" + datetime.now().strftime("%Y%m%d%H%M%S"),
-                    "type": "document", "enfants": [], **donnees})
+                nouveau = {"id": "doc-" + datetime.now().strftime("%Y%m%d%H%M%S"),
+                           "type": "document", "enfants": [], **donnees}
+                famille.setdefault("enfants", []).append(nouveau)
+                self.id_selection = nouveau["id"]  # le nouveau document reste sélectionné
             sauvegarder_donnees(self.racine)
             self.remplir_arbre(self.var_recherche.get().strip().lower())
             self.on_selection(None)
